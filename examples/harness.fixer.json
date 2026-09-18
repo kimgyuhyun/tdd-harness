@@ -1,0 +1,39 @@
+{
+  "scenariosDir": "docs/result/scenarios",
+  "specDoc": "docs/result/spec-fixed.md",
+  "prdDir": "docs/result/prd",
+  "adrDir": "docs/result/adr",
+  "buildOrder": "docs/result/build-order.md",
+  "issuesDoc": "docs/result/issues.md",
+  "glossary": ".claude/skills/feature-planner/references/project-conventions.md",
+  "conventions": "CLAUDE.md",
+  "securityExceptions": "docs/result/security-exceptions.md",
+  "designTokens": "apps/web/src/app/globals.css",
+  "branch": "feat/{domain}/issue-{N}",
+  "test": "pnpm test",
+  "testFile": "pnpm --filter @fixer/api test -- --run {file}",
+  "coverage": "pnpm --filter @fixer/api exec vitest run --coverage",
+  "verify": "pnpm build && pnpm typecheck && pnpm lint && pnpm test",
+  "typecheck": "pnpm typecheck",
+  "audit": "pnpm audit",
+  "migrate": "pnpm --filter @fixer/api exec prisma migrate dev --create-only",
+  "e2e": "pnpm --filter @fixer/web test:e2e",
+  "e2eInstall": "pnpm --filter @fixer/web add -D @playwright/test && pnpm --filter @fixer/web exec playwright install chromium",
+  "e2eReport": "pnpm --filter @fixer/web exec playwright show-report",
+  "e2eConfig": "apps/web/playwright.config.ts",
+  "e2eDir": "apps/web/e2e",
+  "srcGlobs": ["apps/*/src", "packages/*/src"],
+  "generatedGlobs": ["**/generated/**"],
+  "blockedCommands": [
+    {
+      "pattern": "prisma\\s+migrate\\s+(dev|reset)\\b",
+      "unless": "--create-only",
+      "reason": "공유 개발 DB에 대화형 프롬프트가 떠서 에이전트가 600초 멈춘 적이 있다. --create-only로 파일만 만든다"
+    },
+    {
+      "pattern": "\\b(db:migrate|prisma:migrate|db:reset)\\b",
+      "unless": null,
+      "reason": "위와 같다. 루트 스크립트를 거쳐도 막는다"
+    }
+  ]
+}

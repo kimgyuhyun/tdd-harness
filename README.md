@@ -1,0 +1,255 @@
+# harness — TDD 이슈 사이클 하네스
+
+이슈 하나를 **시나리오 → Red → Green → AC 검증 → Refactor → 보안 점검 → PR**로 끝내는 Claude Code 플러그인이다.
+
+프로젝트마다 다른 값(문서 경로, 테스트 명령, 브랜치 규칙)은 전부 그 프로젝트의 `.claude/harness.json`에서 읽는다. 스킬 본문에는 프로젝트 고유값이 없다.
+
+## 들어 있는 것
+
+| 스킬                        | 하는 일                                                  |
+| --------------------------- | -------------------------------------------------------- |
+| `/harness:feature-planner`  | 아이디어 → 확정 사양 → PRD·ADR → GitHub 이슈             |
+| `/harness:test-scenarios`   | 이슈 하나의 시그니처를 확정하고 시나리오를 뽑는다        |
+| `/harness:tdd-red`          | 시나리오를 실패하는 테스트로 옮기고 빨간불을 확인한다    |
+| `/harness:tdd-green`        | 테스트를 하나씩 통과시키는 최소 구현                     |
+| `/harness:tdd-refactor`     | 초록불을 유지한 채 구조만 고친다                         |
+| `/harness:security-review`  | 타입·보안을 3분류하고 🔴만 고친다                        |
+| `/harness:e2e-write`        | 사용자 스토리를 Playwright 시나리오로                    |
+| `/harness:create-pr`        | 검증 → push → PR                                         |
+| `/harness:tdd-loop`         | 위 7단계를 순서대로. 각 스킬의 승인 게이트는 살아 있다   |
+| `/harness:tdd-auto-loop`    | 묻지 않고 이슈를 연달아 만든다. **명시 호출만 가능**     |
+
+| 그 외                       | 하는 일                                                  |
+| --------------------------- | -------------------------------------------------------- |
+| `harness:ac-verifier` 에이전트 | Green 뒤에 AC 충족을 독립 검증한다. 구현자가 아닌 다른 눈 |
+| `hooks/block-commands.mjs`  | `blockedCommands`에 적힌 명령을 PreToolUse에서 막는다     |
+| `scripts/check-scenarios.mjs` | 시나리오 문장 ↔ 더한 테스트 이름을 기계로 대조한다       |
+
+**스킬 이름에 `harness:` 접두사가 붙는다.** 그래서 같은 이름의 프로젝트 스킬(`/tdd-red` 등)이 있어도 서로 덮지 않고 둘 다 뜬다. 에이전트는 반대로 프로젝트/개인 쪽이 플러그인을 덮으므로, 스킬 안에서는 항상 범위 이름 `harness:ac-verifier`로 부른다.
+
+---
+
+## 설치
+
+### 방법 1 — 개인 스킬 폴더에 둔다 (설치 명령 없음)
+
+`~/.claude/skills/` 아래에 이 저장소를 두면, 그 폴더의 `.claude-plugin/plugin.json` 때문에 **다음 세션부터 `harness@skills-dir` 플러그인으로 자동 로드된다.** 설치 명령도 플래그도 없다.
+
+```bash
+git clone <이 저장소 URL> ~/.claude/skills/harness
+```
+
+Windows에서 다른 위치에 체크아웃해 두고 링크만 걸고 싶으면 정션을 쓴다.
+
+```powershell
+New-Item -ItemType Junction -Path $HOME\.claude\skills\harness -Target C:\tdd-harness
+```
+
+`SKILL.md` 수정은 즉시 반영된다. `agents/`·`hooks/`를 고치면 `/reload-plugins` 또는 재시작이 필요하다.
+
+### 방법 2 — 마켓플레이스로 설치한다 (팀 공유용)
+
+이 저장소 자체가 마켓플레이스다 (`.claude-plugin/marketplace.json`의 `source`가 `"./"`).
+
+```bash
+claude plugin marketplace add <이 저장소 URL>
+```
+
+```bash
+claude plugin install harness@tdd-harness
+```
+
+`plugin.json`에 `version`을 두지 않았다. 그래서 **커밋 SHA가 버전이 되어 push할 때마다 갱신이 잡힌다.** 버전을 고정하고 싶어지면 그때 `version`을 넣는다.
+
+팀 전체에 자동 배포하려면 공식 문서의 **Configure team marketplaces**를 따라 `.claude/settings.json`의 `extraKnownMarketplaces`·`enabledPlugins`에 넣는다.
+
+---
+
+## 프로젝트 설정 — `.claude/harness.json`
+
+**모든 스킬의 첫 단계가 이 파일을 읽는다. 없으면 멈춘다.** 프로젝트 루트의 `.claude/harness.json`에 둔다.
+
+`examples/harness.fixer.json`을 복사해서 값만 바꾸면 된다.
+
+### 키
+
+| 키                   | 무엇                                                        |
+| -------------------- | ----------------------------------------------------------- |
+| `scenariosDir`       | 시나리오 문서 폴더. 파일은 `issue-{N}.md`                    |
+| `specDoc`            | 확정 사양 문서 (제품 규칙)                                   |
+| `prdDir`             | 도메인별 PRD 폴더. 확정된 ADR이 여기 있다                    |
+| `adrDir`             | 3안 비교 원본 폴더                                           |
+| `buildOrder`         | 자율 루프가 읽는 이슈 순서 문서                              |
+| `issuesDoc`          | 이슈 목록 문서                                               |
+| `glossary`           | 용어 사전 문서. 없으면 `""`                                  |
+| `conventions`        | 계층별 참조 파일·네이밍·테스트 컨벤션이 적힌 문서 (보통 `CLAUDE.md`) |
+| `securityExceptions` | 보안 예외 대장. 없으면 `""`                                  |
+| `designTokens`       | 색·간격 토큰 파일. 화면이 없는 프로젝트면 `""`               |
+| `branch`             | 브랜치 이름 규칙. `{domain}`·`{N}`을 채워 쓴다               |
+| `test`               | 전체 테스트                                                  |
+| `testFile`           | 파일 하나만 돌리는 명령. `{file}`을 채워 쓴다                |
+| `coverage`           | 커버리지 측정                                                |
+| `verify`             | PR 전 검증. **빌드→타입→린트→테스트 순서 자체가 결정이다**   |
+| `typecheck`          | 타입 검사만                                                  |
+| `audit`              | 의존성 취약점 스캔                                           |
+| `migrate`            | **파일만 만드는** 마이그레이션 명령. DB에 적용하면 안 된다   |
+| `e2e`                | E2E 실행                                                     |
+| `e2eInstall`         | E2E 도구 설치                                                |
+| `e2eReport`          | E2E 리포트 열기                                              |
+| `e2eConfig`          | E2E 설정 파일 경로. **이 파일의 유무로 E2E 게이트가 켜진다** |
+| `e2eDir`             | E2E 시나리오 폴더                                            |
+| `srcGlobs`           | 리팩토링·보안 스캔 대상 소스 경로                            |
+| `generatedGlobs`     | 제외할 생성물 경로                                           |
+| `blockedCommands`    | 훅이 막을 명령 목록 (아래)                                   |
+
+### `blockedCommands`
+
+```json
+{
+  "pattern": "prisma\\s+migrate\\s+(dev|reset)\\b",
+  "unless": "--create-only",
+  "reason": "공유 개발 DB에 대화형 프롬프트가 떠서 에이전트가 600초 멈춘 적이 있다. --create-only로 파일만 만든다"
+}
+```
+
+- `pattern` — 대소문자 무시 정규식. **`^`로 앵커하지 않는다**
+- `unless` — 같은 세그먼트에 이게 있으면 통과. 없으면 `null`
+- `reason` — 막혔을 때 에이전트가 읽는 문장. 왜 막는지를 쓴다
+
+앵커를 쓰지 않는 이유가 있다. `^docker`처럼 줄 머리에 걸면 `sudo docker`, `& docker`, `/usr/bin/docker`, `env A=1 docker`가 전부 통과한다. 훅은 명령을 세그먼트로 쪼개고(`;` `&&` `||` `|` 줄바꿈), 래퍼(`sudo`·`env`·`VAR=1`·`time`·괄호·따옴표 친 절대 경로)를 벗긴 뒤에 찾는다. heredoc 본문과 PowerShell here-string 본문은 제외하므로 커밋 메시지에 명령 이름이 들어가도 막히지 않는다.
+
+**설정 파일이 없거나 `blockedCommands`가 없으면 훅은 조용히 통과한다.** 이 플러그인이 켜진 다른 프로젝트에 영향을 주지 않는다.
+
+---
+
+## 프로젝트 쪽에 따로 넣을 것
+
+플러그인은 프로젝트의 permissions와 lint 규칙을 설정하지 못한다. 아래는 각 프로젝트의 파일에 직접 넣는다.
+
+### 1. `permissions.deny` — `.claude/settings.json`
+
+되돌릴 수 없는 명령은 훅이 아니라 deny 규칙으로 막는 게 낫다. 단순 접두 매칭이면 충분하고, **deny는 `bypassPermissions`를 포함한 모든 모드에서 막는다.** allow 규칙이 deny의 예외를 파지 못한다는 점도 기억한다 — 그래서 `--create-only`만 허용해야 하는 마이그레이션은 deny가 아니라 훅으로 처리한다.
+
+```json
+"permissions": {
+  "deny": [
+    "Bash(git push --force*)",
+    "Bash(git push -f*)",
+    "Bash(git push * --force*)",
+    "Bash(git reset --hard*)",
+    "Bash(git branch -D*)",
+    "Bash(git clean*)",
+    "Bash(pnpm db:reset*)",
+    "Bash(docker compose down -v*)"
+  ]
+}
+```
+
+### 2. lint 규칙 — 인자 없는 `toThrow()`
+
+```
+expect(...).rejects.toThrow()
+```
+
+인자가 없으면 **어떤 에러든 통과한다.** 타입이 틀렸든 오타로 다른 예외가 났든 초록불이다. 이건 프로즈로 "쓰지 마라"라고 적는 것보다 lint가 잡는 편이 훨씬 확실하다. 테스트 파일에만 건다.
+
+```js
+// eslint.config.js — 테스트 파일 override 안
+'no-restricted-syntax': [
+  'error',
+  {
+    selector: 'CallExpression[callee.property.name=/^toThrow(Error)?$/][arguments.length=0]',
+    message: '인자 없는 toThrow()는 어떤 에러든 통과한다. 에러 클래스나 메시지를 넣는다.',
+  },
+],
+```
+
+`rejects.toThrow()`도 같은 셀렉터에 잡힌다.
+
+### 3. `CLAUDE.md`에 넣을 블록
+
+승인 게이트에 대한 서술이 스킬과 어긋나면, 에이전트가 어느 쪽을 따를지 모른다. 아래 문장을 그대로 넣고, 기존의 "모든 단계에 사람의 승인 게이트가 있다"·"묻지 않고 자동으로 커밋하지 않는다" 같은 문장은 이것과 충돌하지 않게 고친다.
+
+```markdown
+## TDD 하네스
+
+- 승인 게이트는 `/harness:tdd-loop`에서 살아 있다. 각 스킬 안의 게이트가 그대로 동작한다.
+- `/harness:tdd-auto-loop`은 **스킬을 부르는 것이 곧 승인이다.** 브랜치 생성·커밋·push·PR 생성·이슈 코멘트가 승인 범위 안이다.
+- 자율 루프에서는 단계마다 커밋한다. 마지막에 한 번만 커밋하지 않는다.
+- 승인 범위 밖(강제 푸시, 삭제, 이력 조작, 의존성 대량 변경, 외부 서비스 실호출)은 SKIP한다.
+```
+
+### 4. 프로젝트 훅 — timeout과 경로
+
+**`settings.json`의 `timeout`은 스크립트 내부 타임아웃보다 커야 한다.** 단위는 **초**, 기본값은 600이다. 기본값이면 아예 적지 않는 게 낫다.
+
+초과하면 훅 출력이 **폐기되어 조용히 통과한다.** 검사가 돌지 않은 것과 통과한 것을 구분할 수 없게 된다. 게다가 강제 종료된 스크립트가 락 파일을 남기면, 그 뒤로 한동안 훅이 아무것도 안 하고 죽는다. 실제로 내부 타임아웃 300초짜리 스크립트에 `"timeout": 150`을 걸어 이 상태가 된 적이 있다.
+
+**경로는 이렇게 잡는다.**
+
+| 무엇                | 무엇으로                                                  |
+| ------------------- | --------------------------------------------------------- |
+| 스크립트 파일 경로  | `${CLAUDE_PROJECT_DIR}` (플러그인 훅이면 `${CLAUDE_PLUGIN_ROOT}`) |
+| 검사할 기준 디렉터리 | stdin JSON의 `cwd`                                        |
+| 상태·락 파일 위치   | `git rev-parse --git-dir`의 출력 아래                     |
+
+```json
+"command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/typecheck.mjs\""
+```
+
+```js
+process.chdir(input.cwd || process.env.CLAUDE_PROJECT_DIR);
+```
+
+셋을 구분하는 이유는 **워크트리** 때문이다. `CLAUDE_PROJECT_DIR`는 워크트리 세션에서도 메인 체크아웃을 가리키고, 실제로 편집 중인 트리는 stdin의 `cwd`다. 그리고 워크트리에서는 `.git`이 디렉터리가 아니라 **파일**이라, `.git/something`에 쓰려 하면 실패한다. `git rev-parse --git-dir`가 진짜 위치를 알려준다.
+
+---
+
+## 검증
+
+### 훅
+
+```bash
+echo '{"tool_name":"Bash","cwd":".","tool_input":{"command":"pnpm db:migrate"}}' | node hooks/block-commands.mjs
+```
+
+막히면 `permissionDecision":"deny"`가 든 JSON이 나온다. 통과하면 아무것도 안 나온다. **둘 다 종료 코드는 0이다** — 훅이 죽어서 통과한 것과 판정해서 통과한 것을 섞지 않으려고 출력으로만 구분한다.
+
+### 시나리오 대조
+
+```bash
+node scripts/check-scenarios.mjs 32 main
+```
+
+```bash
+node scripts/check-scenarios.mjs 32 4d3efc2~1..4d3efc2
+```
+
+두 번째 인자에 `..`가 있으면 그대로 범위로, 없으면 base로 보고 `<base>...HEAD`를 쓴다. **Windows에서 부모 커밋은 `^1`이 아니라 `~1`로 쓴다.** `^`는 cmd가 이스케이프 문자로 먹는다.
+
+일치하면 종료 코드 0, 하나라도 어긋나면 1이다. 백틱과 아포스트로피를 지우고 공백을 모은 뒤 **다중집합으로** 비교한다 — 같은 문장이 함수 둘에 쓰여 정상적으로 2번 나오는 경우를 오탐하지 않기 위해서다.
+
+### 플러그인 구조
+
+```bash
+claude plugin validate .
+```
+
+---
+
+## 팀 저장소에 제안할 때
+
+팀 프로젝트가 이미 `.claude/skills/`에 같은 스킬을 들고 있다면, PR 하나로 아래를 함께 바꾼다.
+
+1. `.claude/skills/` 10개 삭제 — 플러그인이 대신한다
+2. `.claude/harness.json` 추가 — 삭제한 스킬에 박혀 있던 값들이 여기로 간다
+3. `.claude/settings.json`에 마켓플레이스·플러그인 선언 추가 (공식 문서 **Configure team marketplaces**)
+4. 위 "프로젝트 쪽에 따로 넣을 것" 1~4번
+
+**한꺼번에 하지 않아도 된다.** 플러그인 스킬은 `harness:` 접두사가 붙어 기존 `/tdd-red`와 이름이 겹치지 않는다. 그래서 **팀 스킬을 지우지 않은 채로 플러그인을 켜서 나란히 돌려 보고**, 괜찮으면 그때 지우는 순서가 안전하다.
+
+PR 본문에 적을 요지는 이것이다.
+
+- 스킬 10개가 프로젝트 고유값과 절차를 함께 들고 있어서, 다른 저장소에 못 쓰고 고칠 때마다 10곳을 고쳐야 했다
+- 절차는 플러그인으로, 값은 `.claude/harness.json`으로 나눈다
+- 함께 고친 결함: 검증자 출력 보존, ⚠️ 부분 충족 필드, 시나리오 대조 자동화, 마이그레이션 명령 차단, 리팩토링 롤백 범위

@@ -1,0 +1,11 @@
+{
+  "name": "tdd-harness",
+  "owner": { "name": "kimgyuhyun" },
+  "plugins": [
+    {
+      "name": "harness",
+      "source": "./",
+      "description": "TDD 이슈 사이클 하네스"
+    }
+  ]
+}
