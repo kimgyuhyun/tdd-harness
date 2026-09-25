@@ -6,6 +6,12 @@
 //   env A=1 docker 가 전부 통과한다. 그래서 여기서는 명령을 세그먼트로 쪼개고
 //   래퍼를 벗긴 뒤, 앵커 없이 패턴을 찾는다.
 //
+// 설계 메모 — 따옴표 안은 언제 보나
+//   공백이 든 따옴표 인자와 heredoc·here-string 본문은 사람이 읽는 텍스트(커밋 메시지 등)로 보고 뺀다.
+//   셸이 그걸 코드로 받을 때만 남긴다 — sh -c "…", pwsh -Command "…", cmd /c "…"
+//   (셸이 timeout·docker compose exec 뒤에 와도, .exe·경로가 붙어도), … | sh, bash <<EOF.
+//   node -e·python -c 처럼 다른 언어로 감싼 명령은 보지 못한다.
+//
 // 설정이 없으면 조용히 통과한다. 이 플러그인이 켜진 다른 프로젝트를 막으면 안 된다.
 
 import { execFileSync } from 'node:child_process';
@@ -60,10 +66,20 @@ function splitSegments(text) {
 const WRAPPERS = /^(?:sudo|doas|time|nohup|exec|command|builtin|then|do|else|&|!|\(|\{)\s+/i;
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/;
 const ENV = /^env(?:\s+-\w+)*\s+/i;
-const INTERPRETERS = /^(?:sh|bash|zsh|dash|ash|powershell|pwsh|cmd|cmd\.exe)$/i;
+// 코드를 받아 실행하는 것들. .exe·경로가 붙어도 알아본다.
+const SHELLS = String.raw`(?:sh|bash|zsh|dash|ash|powershell|pwsh|cmd|iex|invoke-expression)(?:\.exe)?`;
+// 명령어 자리에 셸이 있다. 첫 토큰이 아니어도(timeout·docker compose exec 뒤) 잡는다.
+const SHELL = new RegExp(String.raw`(?:^|[\s\\/|&;(])${SHELLS}(?=[\s;|&)]|$)`, 'i');
+// … | sh — 앞 명령의 출력을 셸이 실행한다.
+const PIPE_SHELL = new RegExp(String.raw`\|\s*(?:[^\s|;&]*[\\/])?${SHELLS}(?=[\s;|&)]|$)`, 'i');
+// "C:\Program Files\Git\bin\bash.exe" — 공백이 든 경로여도 셸로 알아보게 따옴표를 벗긴다.
+const QUOTED_SHELL = new RegExp(String.raw`(["'])((?:[^"']*[\\/])?${SHELLS})\1`, 'gi');
+
+/** 따옴표 안을 지운 문자열. 셸은 따옴표 밖에서만 찾는다 — 커밋 메시지 속 "bash -c"는 코드가 아니다. */
+const outsideQuotes = (s) => s.replace(/(["'])[^"']*\1/g, ' ');
 
 /** 세그먼트 앞의 래퍼를 전부 벗기고, 패턴 검사에 쓸 문자열로 만든다. */
-function normalize(segment) {
+function normalize(segment, codeMode) {
   let s = segment.trim().replace(/^[()\s{]+/, '').trim();
 
   for (let i = 0; i < 20; i++) {
@@ -76,31 +92,44 @@ function normalize(segment) {
   // 따옴표 친 첫 토큰(절대 경로 등)은 따옴표만 벗긴다.
   const lead = /^(["'])([^"']+)\1/.exec(s);
   if (lead) s = lead[2] + s.slice(lead[0].length);
+  s = s.replace(QUOTED_SHELL, '$2');
 
-  const first = (s.split(/\s+/)[0] || '').replace(/^.*[\\/]/, '');
-  if (INTERPRETERS.test(first)) {
+  if (codeMode || SHELL.test(outsideQuotes(s))) {
     // sh -c "..." 의 본문은 텍스트가 아니라 코드다. 따옴표만 벗기고 그대로 본다.
     return s.replace(/["']/g, ' ');
   }
 
   // 공백이 든 따옴표 인자는 사람이 읽는 텍스트로 본다 (커밋 메시지 등).
-  return s.replace(/(["'])[^"']*\s[^"']*\1/g, ' ');
+  // 공백 없는 따옴표는 셸처럼 따옴표만 벗긴다 (npx "prisma" migrate dev).
+  // 따옴표는 왼쪽부터 차례로 짝짓는다 — "x" --body "…" 에서 x 뒤 따옴표와 --body 뒤 따옴표를 한 쌍으로 묶지 않게.
+  return s.replace(/(["'])[^"']*\1/g, (q) => (/\s/.test(q) ? ' ' : q.slice(1, -1)));
 }
 
 function decompose(command) {
   let text = String(command);
 
-  // heredoc 본문 제거 — <<EOF ... EOF, <<-'EOF' ... EOF
-  text = text.replace(
-    /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[\s\S]*?^[ \t]*\2[ \t]*$/gm,
-    ' <<HEREDOC '
-  );
-  // PowerShell here-string 본문 제거 — @'...'@ , @"..."@
-  text = text.replace(/@(['"])[\s\S]*?\1@/g, ' HERESTRING ');
+  // heredoc·here-string 본문은 뺀다. 단 여는 줄이나 닫는 줄에 셸이 있으면
+  // (bash <<EOF, cat <<EOF | sh, iex @'…'@) 본문은 코드라 남겨서 검사한다.
+  const unlessRun = (label) => (m, ...rest) => {
+    const at = rest.at(-2);
+    const all = rest.at(-1);
+    const eol = (i) => (all.indexOf('\n', i) + 1 || all.length + 1) - 1;
+    const opened = all.slice(all.lastIndexOf('\n', at - 1) + 1, eol(at));
+    const closed = all.slice(at + m.length, eol(at + m.length));
+    return SHELL.test(outsideQuotes(`${opened} ${closed}`)) ? m : ` ${label} `;
+  };
+  // heredoc — <<EOF ... EOF, <<-'EOF' ... EOF
+  text = text.replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[\s\S]*?^[ \t]*\2[ \t]*$/gm, unlessRun('<<HEREDOC'));
+  // PowerShell here-string — @'...'@ , @"..."@
+  text = text.replace(/@(['"])[\s\S]*?\1@/g, unlessRun('HERESTRING'));
   // 줄이음(백슬래시·백틱)을 실제로 이어 붙인다
   text = text.replace(/[\\`]\r?\n/g, ' ');
 
-  return splitSegments(text).map(normalize).filter(Boolean);
+  // … | sh 면 앞 명령이 내놓는 것이 코드다. 그 명령의 따옴표 안도 코드로 본다.
+  const piped = PIPE_SHELL.test(outsideQuotes(text));
+  return splitSegments(text)
+    .map((seg) => normalize(seg, piped))
+    .filter(Boolean);
 }
 
 function findRoot(cwd) {

@@ -25,7 +25,7 @@ git push → gh pr create
 cat .claude/harness.json
 ```
 
-이 파일이 프로젝트마다 다른 문서 경로와 실행 명령을 담는다. 아래에서 `{scenariosDir}`·`{test}`처럼 중괄호로 쓴 것은 전부 이 파일의 값이다.
+이 파일이 프로젝트마다 다른 문서 경로와 실행 명령을 담는다. 아래에서 `{scenariosDir}`·`{test}`처럼 중괄호로 쓴 것은 전부 이 파일의 값이다. 기본 브랜치는 `{baseBranch}`다(없으면 `main`). 아래에서 `main`이라고 쓴 것은 전부 이 브랜치로 읽는다.
 
 **없으면 멈춘다.** 대신 만들어 주지 않고, 하네스 README의 예시를 보고 만들자고 안내한다. 값을 추측해서 진행하면 엉뚱한 경로에 문서를 쓰거나 없는 명령을 돌린다.
 
@@ -64,9 +64,11 @@ git status --porcelain
 ### 1. 변경사항을 요약해 PR 초안을 만든다
 
 ```bash
-git log main..HEAD --oneline
-git diff main...HEAD --stat
+git log <base>..HEAD --oneline
+git diff <base>...HEAD --stat
 ```
+
+`<base>`는 이 브랜치를 딴 브랜치다. 보통 `main`이고, 선행 이슈가 아직 머지 전이라 그 브랜치 위에서 시작했으면 그 브랜치다. `main`으로 뽑으면 선행 이슈의 커밋이 이 PR 설명에 섞인다.
 
 **제목** — commitlint 형식을 따른다. 커밋이 하나면 그 제목을 쓰고, 여러 개면 전체를 아우르는 한 줄로 새로 쓴다.
 
@@ -188,7 +190,7 @@ git push -u origin $(git branch --show-current)
 ```
 
 ```bash
-gh pr create --base main --title "<제목>" --body-file <본문파일>
+gh pr create --base <base> --title "<제목>" --body-file <본문파일>
 ```
 
 **base는 `main`이 기본이다.** 다만 선행 이슈가 아직 머지 전이면 그 브랜치를 base로 한다.
@@ -196,7 +198,7 @@ gh pr create --base main --title "<제목>" --body-file <본문파일>
 라벨을 이슈와 맞춰 단다.
 
 ```bash
-gh pr edit <번호> --add-label "담당:A-최동훈" --add-label "auth-member"
+gh pr edit <번호> --add-label "<이슈의 담당 라벨>" --add-label "<이슈의 도메인 라벨>"
 ```
 
 ### 7. 결과를 보고한다
@@ -226,12 +228,14 @@ gh pr edit <번호> --add-label "담당:A-최동훈" --add-label "auth-member"
 
 ```
 1 /harness:test-scenarios → 2 /harness:tdd-red → 3 /harness:tdd-green → 4 @harness:ac-verifier
-→ 5 /harness:tdd-refactor → 6 /harness:security-review → 7 /harness:create-pr → squash merge → 이슈 클로즈
+→ 5 /harness:tdd-refactor → 6 /harness:security-review → 7 /harness:create-pr → merge commit(--no-ff) → 이슈 클로즈
 ```
+
+머지는 squash가 아니라 **merge commit**으로 한다. squash는 단계 커밋을 하나로 뭉개서 "구현 없이 정말 실패했는지"를 증명하는 Red 커밋을 main 이력에서 지운다. 선행 브랜치 위에 쌓은 PR이 있으면 그 PR에 선행 커밋이 다시 보여 `git rebase --onto`도 필요해진다. 이력은 `git log --first-parent`로 PR 단위로 본다.
 
 **앞 단계를 건너뛰고 오지 않았는지 확인한다.** 특히 4번(`@harness:ac-verifier`)은 "테스트는 통과하는데 AC가 안 채워진" 상태를 잡는 단계라, 빠뜨리면 이슈를 닫을 근거 없이 PR이 올라간다.
 
-`{scenariosDir}/issue-{N}.md`의 체크박스가 전부 `[x]`인지 보면 진도를 알 수 있다.
+`{scenariosDir}/issue-{N}.md`의 `## 테스트 시나리오` 절 체크박스가 전부 `[x]`인지 보면 진도를 알 수 있다. `## AC 검증` 절의 `- [ ]`는 검증자의 제안이라 진도가 아니다.
 
 ---
 

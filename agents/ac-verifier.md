@@ -38,7 +38,7 @@ cat .claude/harness.json
 gh issue view {N}
 ```
 
-체크박스 항목이 AC다. 이슈 본문 마지막 줄에 시나리오 문서 경로가 적혀 있다.
+체크박스 항목이 AC다. 시나리오 문서는 `{scenariosDir}/issue-{N}.md`다.
 
 ### 2. 각 AC마다 세 가지를 확인한다
 

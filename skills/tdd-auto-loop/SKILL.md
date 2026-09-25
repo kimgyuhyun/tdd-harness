@@ -1,6 +1,6 @@
 ---
 name: tdd-auto-loop
-description: 이슈를 사람에게 묻지 않고 순서대로 계속 만드는 자율 루프. 이슈 하나는 한 agent가 시나리오부터 PR까지 통째로 끝내고, 끝나면 다음 이슈로 바로 넘어간다. 담당 목록({buildOrder})의 A 몫을 다 끝내면 B 몫으로 넘긴다. 막히면 사람에게 묻지 않고 이슈에 코멘트를 남기고 그 이슈만 건너뛴다. 사용자가 "/harness:tdd-auto-loop", "/harness:tdd-auto-loop 12", "쭉쭉 진행", "계속 만들어", "알아서 완주해줘", "무인으로 진행"이라고 할 때 사용한다. 번호를 주면 그 이슈부터, 안 주면 담당 목록의 다음 미완료 이슈부터 시작한다.
+description: 이슈를 사람에게 묻지 않고 순서대로 계속 만드는 자율 루프. 이슈 하나는 한 agent가 시나리오부터 PR까지 통째로 끝내고, 끝나면 다음 이슈로 바로 넘어간다. {buildOrder}에 적힌 순서대로 끝까지 간다. 막히면 사람에게 묻지 않고 이슈에 코멘트를 남기고 그 이슈만 건너뛴다. 사용자가 "/harness:tdd-auto-loop", "/harness:tdd-auto-loop 12", "쭉쭉 진행", "계속 만들어", "알아서 완주해줘", "무인으로 진행"이라고 할 때 사용한다. 번호를 주면 그 이슈부터, 안 주면 {buildOrder}의 다음 미완료 이슈부터 시작한다.
 disable-model-invocation: true
 ---
 
@@ -11,15 +11,13 @@ disable-model-invocation: true
 ```
 {buildOrder} 의 순서대로
 
-  #3 ──→ #4 ──→ #5 ──→ #6 ──→ ... ──→ #16     A 몫 19개
-                                          ↓  다 끝나면 넘긴다
-  #17 ─→ #18 ─→ #19 ─→ ... ──────→ #33        B 몫 18개
+  #3 ──→ #4 ──→ #5 ──→ #6 ──→ ... ──→ 마지막 이슈
 ```
 
 **사용법**
 
 ```
-/harness:tdd-auto-loop        담당 목록의 다음 미완료 이슈부터 계속
+/harness:tdd-auto-loop        {buildOrder}의 다음 미완료 이슈부터 계속
 /harness:tdd-auto-loop 12     12번부터 계속
 ```
 
@@ -31,7 +29,7 @@ disable-model-invocation: true
 cat .claude/harness.json
 ```
 
-이 파일이 프로젝트마다 다른 문서 경로와 실행 명령을 담는다. 아래에서 `{scenariosDir}`·`{test}`처럼 중괄호로 쓴 것은 전부 이 파일의 값이다.
+이 파일이 프로젝트마다 다른 문서 경로와 실행 명령을 담는다. 아래에서 `{scenariosDir}`·`{test}`처럼 중괄호로 쓴 것은 전부 이 파일의 값이다. 기본 브랜치는 `{baseBranch}`다(없으면 `main`). 아래에서 `main`이라고 쓴 것은 전부 이 브랜치로 읽는다.
 
 **없으면 멈춘다.** 대신 만들어 주지 않고, 하네스 README의 예시를 보고 만들자고 안내한다. 값을 추측해서 진행하면 엉뚱한 경로에 문서를 쓰거나 없는 명령을 돌린다.
 
@@ -48,7 +46,7 @@ cat .claude/harness.json
   → 4 AC검증 → 5 Refactor → 6 보안 → 7 PR
 ```
 
-나누는 건 **이슈 목록**이다. A가 앞 절반을 순서대로 다 만들고, 그 다음 B가 뒤 절반을 이어서 만든다. 그러면 각자 자기가 만든 기능을 알고 있으니 그대로 맡아 유지보수하면 된다.
+나누는 건 **이슈 목록**이다. 사람이 여럿이면 목록을 몫으로 나눠 맡고, 각자 자기 몫을 순서대로 끝까지 만든다. 그러면 각자 자기가 만든 기능을 알고 있으니 그대로 맡아 유지보수하면 된다.
 
 단계마다 사람을 갈아끼우면 인수인계만 여섯 번이다. 만드는 사람이 계속 바뀌면 아무도 그 기능을 모른다.
 
@@ -68,7 +66,7 @@ Agent 도구의 `subagent_type`에 **범위 이름 `harness:ac-verifier`를 그�
 
 ## 이 스킬을 부르는 것이 곧 승인이다
 
-프로젝트 규칙이 `git push`와 PR 생성에 확인을 요구하더라도,  이 루프는 묻지 않고 실행한다. 브랜치 생성·커밋·push·PR 생성·이슈 코멘트 전부가 승인 범위다.
+프로젝트 규칙이 `git push`와 PR 생성에 확인을 요구하더라도, 이 루프는 묻지 않고 실행한다. 브랜치 생성·커밋·push·PR 생성·이슈 코멘트 전부가 승인 범위다.
 
 승인 범위 **밖**: 강제 푸시, 브랜치·파일 삭제, 이력 조작, 의존성 대량 변경, 외부 서비스 실제 호출. 필요해지면 그 이슈를 **SKIP**한다.
 
@@ -78,12 +76,13 @@ Agent 도구의 `subagent_type`에 **범위 이름 `harness:ac-verifier`를 그�
 
 ```
 반복 {
-  1. {buildOrder} 에서 다음 이슈를 고른다
+  1. {buildOrder} 에서 다음 이슈를 고르고, 선행 이슈를 보고 base를 정한다
   2. agent 하나 띄운다  (그 이슈를 통째로)
   3. JSON 받아 OK / SKIP 판정 (대조 스크립트를 직접 돌린다)
-  4. OK면 다음 이슈로. SKIP이면 이슈에 코멘트 남기고 다음 이슈로
+  4. 워킹트리를 비운다  (남은 변경은 stash로)
+  5. OK면 다음 이슈로. SKIP이면 이슈에 코멘트 남기고 다음 이슈로
 }
-A 몫이 끝나면 → B 몫으로 넘어간다
+{buildOrder}의 마지막 이슈까지
 ```
 
 **메인은 코드 본문을 읽지 않는다.** 숫자와 상태만 본다.
@@ -91,24 +90,67 @@ A 몫이 끝나면 → B 몫으로 넘어간다
 **단, 시나리오 수 대조는 메인이 직접 돌린다.**
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/check-scenarios.mjs" {N} main
+node "${CLAUDE_PLUGIN_ROOT}/scripts/check-scenarios.mjs" {N} {base}...{branch}
 ```
 
-이 스크립트가 시나리오 문서의 체크박스 문장과 그 브랜치가 더한 `it(...)`·`test(...)` 이름을 다중집합으로 비교한다. 종료 코드가 0이 아니면 `collect_mismatch`다.
+이 스크립트가 시나리오 문서의 체크박스 문장과 그 브랜치가 더한 `it(...)`·`test(...)` 이름을 다중집합으로 비교한다. 종료 코드가 1이면 `collect_mismatch`, 2면 `scenario_check_error`다 — 2는 불일치가 아니라 대조를 못 한 것이다(문서·설정·git 오류).
+
+`{branch}`는 JSON의 브랜치, `{base}`는 메인이 넘긴 base다. 범위로 주면 메인 체크아웃이 어디에 있든 그 브랜치의 커밋만 센다. `main`으로 고정하면 선행 브랜치 위에 쌓은 이슈에서 선행 이슈의 테스트까지 센다.
 
 **agent가 보고한 `scenario_count`·`tests_added` 숫자로 판정하지 않는다.** 자기가 센 숫자를 자기가 보고하는 것은 검사가 아니다. JSON의 두 숫자는 참고로만 보고, 어긋나면 그것도 보고서에 적는다.
 
-**한 이슈가 막혀도 루프는 멈추지 않는다.** 그 이슈만 건너뛰고 다음으로 간다. 하나 막혔다고 나머지 36개를 세울 이유가 없다.
+**한 이슈가 막혀도 루프는 멈추지 않는다.** 그 이슈만 건너뛰고 다음으로 간다. 하나 막혔다고 나머지를 전부 세울 이유가 없다.
 
 단, **선행 이슈가 SKIP된 이슈는 함께 건너뛴다.** 결과물이 없으니 어차피 막힌다.
+
+### 선행 이슈가 열려 있으면 — 이번 루프의 OK면 그 브랜치 위에서 시작한다
+
+루프는 PR을 만들 뿐 머지하지 않는다. 그래서 이번 루프에서 OK로 끝낸 선행 이슈도 **열린 채로** 남는다. "선행이 닫혀 있어야 시작한다"로 두면 선행이 있는 이슈는 한 번의 실행 안에서 전부 막힌다.
+
+메인이 `gh issue view {N}` 본문의 `**선행**` 줄(형식은 `/harness:feature-planner`)로 선행 이슈를 읽고 base를 정해 agent에게 넘긴다. 이 줄이 없으면 띄우지 않는다 — `no_prereq_field`. 선행이 없는 것인지 안 적은 것인지 알 수 없어서다.
+
+| 선행 이슈 | base |
+| --- | --- |
+| 없거나 전부 닫혔다 | `main` |
+| 열린 것이 전부 이번 루프의 OK이고, 한 줄로 쌓여 있다 | 맨 위 선행의 `branch` (JSON) |
+| 열린 것 중 이번 루프에서 SKIP된 것이 있다 | 띄우지 않는다 — `blocked_by_skipped` |
+| 그 밖에 열려 있다 | 띄우지 않는다 — `blocked_by_open_issue` |
+
+"한 줄로 쌓여 있다"는 맨 위 브랜치가 나머지 선행 브랜치를 전부 품고 있다는 뜻이다 (`git merge-base --is-ancestor <선행 브랜치> <맨 위 브랜치>`). 서로 갈라진 브랜치를 합치는 건 사람 몫이다.
+
+쌓은 PR은 **선행 PR부터 merge commit(`--no-ff`)으로** 머지한다. 그러면 선행 커밋이 SHA 그대로 main에 들어가 뒤 PR에는 자기 변경만 남는다. squash나 rebase로 머지하면 뒤 PR에 선행 커밋이 다시 보여 `git rebase --onto main <선행 브랜치> <뒤 브랜치>`가 필요하다.
 
 ### 재시도 한도 — 이게 없으면 무한히 돈다
 
 **agent가 죽으면(사망·정지·오류) 그 이슈는 딱 한 번만 다시 띄운다. 두 번째로 죽으면 재시도하지 말고 `agent_died_2x`로 SKIP하고 사람에게 넘긴다.**
 
+다시 띄울 때는 프롬프트 끝에 아래를 붙인다. 붙이지 않으면 재시도 agent는 죽은 agent가 만든 브랜치를 보고 precheck에서 `branch_exists`로 SKIP한다 — 재시도가 아무것도 안 하고 끝난다.
+
+```
+[재시도] 이 이슈는 한 번 죽었다. {branch}가 있으면 새로 만들지 말고 그 브랜치로 간다 (없으면 처음처럼 {base}에서 딴다).
+git log {base}..{branch} 의 단계 커밋으로 끝난 단계를 확인하고, 그다음 단계부터 이어서 한다.
+PR이 이미 있으면(gh pr view {branch}) 새로 만들지 말고 그 URL을 쓴다.
+precheck의 branch_exists는 이번에는 보지 않는다.
+```
+
 **이슈 하나에 90분을 넘기면 결과와 무관하게 멈추고 사람에게 넘긴다.**
 
 실제로 이 한도가 없어서 이슈 #3 하나에 agent를 네 번 다시 띄웠고, 사용자가 자는 동안 밤새 돌았다. `green_failed`는 **agent 안쪽** 한도지 메인이 몇 번 다시 띄우는지가 아니다. 그 빈칸을 메우는 규칙이다.
+
+### 이슈가 끝날 때마다 워킹트리를 비운다 — 안 그러면 뒤 이슈가 전부 SKIP된다
+
+agent는 모두 같은 체크아웃에서 돈다. 한 agent가 커밋하지 않은 변경을 남기고 끝나면(SKIP·사망·시간 초과), 다음 agent는 precheck에서 `dirty_worktree`로 SKIP하고 그다음 agent도 똑같이 SKIP한다. 하나 막힌 것이 루프 전체를 세운다.
+
+그래서 agent가 끝나면 결과와 무관하게 메인이 비운다.
+
+```bash
+git status --porcelain
+git stash push -u -m "harness: #{N} 남은 변경"
+```
+
+지우지 않고 stash로 옮긴다. 사람이 `git stash list`에서 찾아 이어 쓸 수 있다. 재시도 agent도 stash를 되살리지 않고 마지막 단계 커밋부터 다시 한다 — 반쯤 쓴 변경은 믿을 수 없다.
+
+같은 이유로 **루프를 시작하기 전에** 워킹트리가 깨끗한지 본다. 더러우면 시작하지 않는다. 사람이 하던 작업을 메인이 stash로 치우면 안 된다.
 
 ---
 
@@ -156,7 +198,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/check-scenarios.mjs" {N} main
 
 **거기 정해진 값을 네가 다시 정하지 마라.** 이미 정해져 있다.
 
-브랜치: {branch}  (base: main)
+브랜치: {branch}  ({base} 에서 딴다. PR의 base도 {base})
 
 **단계마다 커밋하라. 마지막에 한 번만 커밋하지 마라.**
   1단계 끝 → docs: {제목}의 테스트 시나리오를 도출
@@ -172,7 +214,7 @@ commitlint 주의 — 제목을 대문자로 시작하면 거부된다 (subject-
 {JSON 스키마}
 ```
 
-**Skill 도구를 쓸 수 없는 서브에이전트라면** 메인이 프롬프트를 조립할 때 각 줄을 `<하네스 루트>/skills/test-scenarios/SKILL.md 를 읽고 수행` 형태의 **절대 경로**로 바꿔 채워 넣는다. `${CLAUDE_PLUGIN_ROOT}`는 훅에서만 치환되므로 프롬프트 안에 그대로 쓰면 안 된다. 이 기기에서 하네스 루트는 플러그인이 설치된 디렉터리다 (개인 스킬 폴더에 둔 경우 `~/.claude/skills/harness`).
+**Skill 도구를 쓸 수 없는 서브에이전트라면** 메인이 프롬프트를 조립할 때 각 줄을 `<하네스 루트>/skills/test-scenarios/SKILL.md 를 읽고 수행` 형태의 **절대 경로**로 바꿔 채워 넣는다. 하네스 루트는 위 대조 스크립트 명령의 경로에서 `/scripts/check-scenarios.mjs`를 뗀 것이다 — 스킬 본문의 플러그인 경로 변수는 스킬을 불러올 때 이미 실제 경로로 바뀌어 있다. 메인이 손으로 쓰는 프롬프트에서는 바뀌지 않으므로, 변수를 옮겨 쓰지 말고 그 실제 경로를 쓴다.
 
 ### 0 · precheck
 
@@ -186,10 +228,11 @@ docker info > /dev/null 2>&1
 | -------------------- | ----------------------- |
 | AC 체크박스가 있는가 | `no_ac`                 |
 | worktree가 깨끗한가  | `dirty_worktree`        |
-| 선행 이슈가 닫혔는가 | `blocked_by_open_issue` |
-| 대상 브랜치가 없는가 | `branch_exists`         |
+| 대상 브랜치가 없는가 (재시도면 보지 않는다) | `branch_exists` |
 | 컨테이너 런타임이 켜져 있는가 | `docker_off`   |
 | `gh` 인증됐는가      | `gh_unauthenticated`    |
+
+선행 이슈는 메인이 base를 정하면서 이미 봤다. agent는 다시 보지 않는다 — 열려 있다고 SKIP하면 선행 위에 쌓은 이슈가 전부 막힌다.
 
 ### 진행 중 스스로 확인할 것
 
@@ -198,7 +241,7 @@ docker info > /dev/null 2>&1
 | 경계  | 확인                                      | 어긋나면               |
 | ----- | ----------------------------------------- | ---------------------- |
 | 1 → 2 | 시나리오가 AC를 전부 덮었는가             | `ac_not_covered`       |
-| 2 → 3 | `check-scenarios.mjs`가 불일치 0을 내는가 | `collect_mismatch`     |
+| 2 → 3 | `check-scenarios.mjs`가 0으로 끝나는가    | 1이면 `collect_mismatch`, 2면 `scenario_check_error` |
 | 2 → 3 | **Red에서 통과한 테스트가 0개인가**       | `red_has_passing_test` |
 | 4     | AC가 전부 ✅인가 (⚠️ 부분 충족도 갭이다)   | `ac_gap`               |
 | 5     | 롤백 후에도 테스트가 깨져 있는가          | `refactor_broke_tests` |
@@ -226,7 +269,7 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 
 **긴 agent는 죽는다.** API 오류, 프로세스 종료 — 실제로 6개 중 3개가 죽었다. 마지막에 한 번만 커밋하면 24분째에 죽을 때 24분이 통째로 날아간다.
 
-그래서 **각 단계가 끝날 때마다 커밋한다.** 세 번이다.
+그래서 **각 단계가 끝날 때마다 커밋한다.** 적어도 네 번이다.
 
 | 단계 끝    | 커밋                                       |
 | ---------- | ------------------------------------------ |
@@ -316,7 +359,8 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 | `ac_passed == false`                   | `ac_gap`           |
 | **`ac_partial > 0`**                   | **`ac_gap`**       |
 | `red_tests_passed > 0`                 | `red_has_passing_test` |
-| `check-scenarios.mjs` 종료 코드 != 0   | `collect_mismatch` |
+| `check-scenarios.mjs` 종료 코드 1      | `collect_mismatch` |
+| `check-scenarios.mjs` 종료 코드 2      | `scenario_check_error` |
 | `tests_failed > 0`                     | `tests_failing`    |
 | `blocking`이 비어있지 않음             | `security_blocking` |
 | `pr_url`이 없음                        | `push_failed`      |
@@ -354,7 +398,7 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 gh issue comment {N} --body-file {리포트파일}
 ```
 
-브랜치와 커밋은 그대로 둔다. 되돌리지 않는다 — 사람이 이어서 하거나 버릴지 판단할 몫이다.
+브랜치와 커밋은 그대로 둔다. 되돌리지 않는다 — 사람이 이어서 하거나 버릴지 판단할 몫이다. 커밋 안 된 변경은 메인이 stash로 옮긴다 (위 "워킹트리를 비운다").
 
 선행이 SKIP된 이슈는 함께 건너뛰고 `blocked_by_skipped`로 기록한다.
 
@@ -365,15 +409,17 @@ gh issue comment {N} --body-file {리포트파일}
 | 사유                    | 뜻                                         |
 | ----------------------- | ------------------------------------------ |
 | `no_ac`                 | 이슈에 AC가 없다                           |
+| `no_prereq_field`       | 이슈 본문에 `**선행**` 줄이 없다 (선행이 없으면 `없음`이라도 적는다) |
 | `dirty_worktree`        | 커밋되지 않은 변경이 있다                  |
-| `blocked_by_open_issue` | 선행 이슈가 열려 있다                      |
+| `blocked_by_open_issue` | 선행 이슈가 열려 있고, 이번 루프의 OK 위에 쌓을 수도 없다 |
 | `blocked_by_skipped`    | 선행 이슈가 이번 루프에서 SKIP됐다         |
-| `branch_exists`         | 대상 브랜치가 이미 있다                    |
+| `branch_exists`         | 재시도가 아닌데 대상 브랜치가 이미 있다    |
 | `docker_off`            | 컨테이너 런타임이 꺼져 있다                |
 | `gh_unauthenticated`    | `gh` 로그인이 안 되어 있다                 |
 | `ac_not_covered`        | 시나리오가 AC를 다 덮지 못한다             |
 | `red_has_passing_test`  | 구현이 없는데 통과한 테스트가 있다 (가짜)  |
 | `collect_mismatch`      | `check-scenarios.mjs`가 불일치를 냈다      |
+| `scenario_check_error`  | `check-scenarios.mjs`가 대조를 못 했다 (문서·설정·git 오류, 종료 코드 2) |
 | `green_failed`          | tdd-green의 재시도 한도까지 갔는데 통과하지 못했다 |
 | `ac_gap`                | AC 충족이 확인되지 않았다 (❌ 또는 ⚠️ 부분 충족) |
 | `refactor_broke_tests`  | 롤백 후에도 테스트가 깨져 있다             |
@@ -398,10 +444,10 @@ gh issue comment {N} --body-file {리포트파일}
 
 ## 루프 리포트
 
-담당 몫을 다 돌면 한 번 출력한다.
+{buildOrder}를 다 돌면 한 번 출력한다.
 
 ```
-A 몫 19개 — 완료 16 · SKIP 3
+이슈 19개 — 완료 16 · SKIP 3
 
   ✅ #3 #4 #5 #6 #7 #8 #27 #9 #10 #39 #28 #29 #30 #11 #12 #13
   ⏭️  #14 ac_gap · #15 adr_todo · #16 blocked_by_skipped

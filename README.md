@@ -85,9 +85,11 @@ claude plugin install harness@tdd-harness
 | `conventions`        | 계층별 참조 파일·네이밍·테스트 컨벤션이 적힌 문서 (보통 `CLAUDE.md`) |
 | `securityExceptions` | 보안 예외 대장. 없으면 `""`                                  |
 | `designTokens`       | 색·간격 토큰 파일. 화면이 없는 프로젝트면 `""`               |
+| `baseBranch`         | 기본 브랜치. 이슈 브랜치를 따고 PR을 보내는 곳. 없으면 `main`. 스킬 본문의 `main`은 전부 이 값으로 읽는다 |
 | `branch`             | 브랜치 이름 규칙. `{domain}`·`{N}`을 채워 쓴다               |
 | `test`               | 전체 테스트                                                  |
 | `testFile`           | 파일 하나만 돌리는 명령. `{file}`을 채워 쓴다                |
+| `testGlobs`          | 대조 스크립트가 셀 테스트 파일 (git pathspec). 없으면 `*.test.ts`·`*.test.tsx`. 단위 테스트가 `.spec.ts`면 `apps/api/*.spec.ts`처럼 E2E 폴더와 겹치지 않게 |
 | `coverage`           | 커버리지 측정                                                |
 | `verify`             | PR 전 검증. **빌드→타입→린트→테스트 순서 자체가 결정이다**   |
 | `typecheck`          | 타입 검사만                                                  |
@@ -116,7 +118,9 @@ claude plugin install harness@tdd-harness
 - `unless` — 같은 세그먼트에 이게 있으면 통과. 없으면 `null`
 - `reason` — 막혔을 때 에이전트가 읽는 문장. 왜 막는지를 쓴다
 
-앵커를 쓰지 않는 이유가 있다. `^docker`처럼 줄 머리에 걸면 `sudo docker`, `& docker`, `/usr/bin/docker`, `env A=1 docker`가 전부 통과한다. 훅은 명령을 세그먼트로 쪼개고(`;` `&&` `||` `|` 줄바꿈), 래퍼(`sudo`·`env`·`VAR=1`·`time`·괄호·따옴표 친 절대 경로)를 벗긴 뒤에 찾는다. heredoc 본문과 PowerShell here-string 본문은 제외하므로 커밋 메시지에 명령 이름이 들어가도 막히지 않는다.
+앵커를 쓰지 않는 이유가 있다. `^docker`처럼 줄 머리에 걸면 `sudo docker`, `& docker`, `/usr/bin/docker`, `env A=1 docker`가 전부 통과한다. 훅은 명령을 세그먼트로 쪼개고(`;` `&&` `||` `|` 줄바꿈), 래퍼(`sudo`·`env`·`VAR=1`·`time`·괄호·따옴표 친 절대 경로)를 벗긴 뒤에 찾는다. 공백이 든 따옴표 인자와 heredoc·PowerShell here-string 본문은 사람이 읽는 텍스트로 보고 빼므로 커밋 메시지에 명령 이름이 들어가도 막히지 않는다. 단 셸이 그걸 코드로 받으면 빼지 않는다 — `sh -c "…"`·`pwsh -Command "…"`·`cmd /c "…"`(셸이 `timeout`·`docker compose exec` 뒤에 와도, `.exe`·경로가 붙어도), `… | sh`, `bash <<EOF`. `node -e`·`python -c`처럼 다른 언어로 감싼 명령은 보지 못한다.
+
+대신 패턴은 **명령을 실행하는 모양**으로 쓴다. `db:migrate`처럼 스크립트 이름만 쓰면 `grep db:migrate package.json`처럼 이름을 읽기만 해도 막힌다. 자율 루프는 훅에 걸린 이슈를 SKIP하므로, 오탐 하나가 이슈 하나를 날린다. 스크립트 이름이면 앞에 실행기를 둔다 — `\b(pnpm|npm|yarn)\b.*\bdb:migrate\b`.
 
 **설정 파일이 없거나 `blockedCommands`가 없으면 훅은 조용히 통과한다.** 이 플러그인이 켜진 다른 프로젝트에 영향을 주지 않는다.
 
@@ -209,9 +213,13 @@ process.chdir(input.cwd || process.env.CLAUDE_PROJECT_DIR);
 
 ### 훅
 
+**하네스를 쓰는 프로젝트 루트에서** 돌린다. 훅은 `cwd`가 속한 저장소의 `.claude/harness.json`을 읽기 때문에, 이 플러그인 저장소에서 돌리면 규칙이 없어 무엇을 넣어도 통과한다 — 검사한 게 아니다.
+
 ```bash
-echo '{"tool_name":"Bash","cwd":".","tool_input":{"command":"pnpm db:migrate"}}' | node hooks/block-commands.mjs
+echo '{"tool_name":"Bash","cwd":".","tool_input":{"command":"pnpm db:migrate"}}' | node ~/.claude/skills/harness/hooks/block-commands.mjs
 ```
+
+경로는 플러그인을 둔 곳이다(설치 방법 1 기준). 예시 설정을 그대로 썼다면 막혀야 한다.
 
 막히면 `permissionDecision":"deny"`가 든 JSON이 나온다. 통과하면 아무것도 안 나온다. **둘 다 종료 코드는 0이다** — 훅이 죽어서 통과한 것과 판정해서 통과한 것을 섞지 않으려고 출력으로만 구분한다.
 
@@ -225,9 +233,9 @@ node scripts/check-scenarios.mjs 32 main
 node scripts/check-scenarios.mjs 32 4d3efc2~1..4d3efc2
 ```
 
-두 번째 인자에 `..`가 있으면 그대로 범위로, 없으면 base로 보고 `<base>...HEAD`를 쓴다. **Windows에서 부모 커밋은 `^1`이 아니라 `~1`로 쓴다.** `^`는 cmd가 이스케이프 문자로 먹는다.
+두 번째 인자에 `..`가 있으면 그 범위의 **커밋만** 본다. 없으면 base로 보고 **base와 갈라진 지점부터 워킹트리까지** 본다 — 커밋 전 변경과 아직 `git add`하지 않은 새 테스트 파일도 센다. Red는 커밋 전에 대조하기 때문이다. **Windows에서 부모 커밋은 `^1`이 아니라 `~1`로 쓴다.** `^`는 cmd가 이스케이프 문자로 먹는다.
 
-일치하면 종료 코드 0, 하나라도 어긋나면 1이다. 백틱과 아포스트로피를 지우고 공백을 모은 뒤 **다중집합으로** 비교한다 — 같은 문장이 함수 둘에 쓰여 정상적으로 2번 나오는 경우를 오탐하지 않기 위해서다.
+일치하면 종료 코드 0, 하나라도 어긋나면 1이다. **대조를 못 하면 2다** — 설정·문서를 못 읽거나, 시나리오 문장을 하나도 못 읽거나(0개 대 0개를 일치로 내보내지 않는다), 없는 base처럼 git이 실패한 경우다. 1은 불일치 한 가지 뜻으로만 쓴다. 백틱과 아포스트로피를 지우고 공백을 모은 뒤 **다중집합으로** 비교한다 — 같은 문장이 함수 둘에 쓰여 정상적으로 2번 나오는 경우를 오탐하지 않기 위해서다. 시나리오는 문서의 `## 테스트 시나리오` 절에서만 읽는다(없으면 파일 전체) — `## AC 검증`에 원문 그대로 붙인 검증자의 추가 시나리오 제안을 시나리오로 세지 않기 위해서다.
 
 ### 플러그인 구조
 

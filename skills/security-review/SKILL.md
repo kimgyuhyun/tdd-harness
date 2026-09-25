@@ -23,7 +23,7 @@ commit → PR
 cat .claude/harness.json
 ```
 
-이 파일이 프로젝트마다 다른 문서 경로와 실행 명령을 담는다. 아래에서 `{scenariosDir}`·`{test}`처럼 중괄호로 쓴 것은 전부 이 파일의 값이다.
+이 파일이 프로젝트마다 다른 문서 경로와 실행 명령을 담는다. 아래에서 `{scenariosDir}`·`{test}`처럼 중괄호로 쓴 것은 전부 이 파일의 값이다. 기본 브랜치는 `{baseBranch}`다(없으면 `main`). 아래에서 `main`이라고 쓴 것은 전부 이 브랜치로 읽는다.
 
 **없으면 멈춘다.** 대신 만들어 주지 않고, 하네스 README의 예시를 보고 만들자고 안내한다. 값을 추측해서 진행하면 엉뚱한 경로에 문서를 쓰거나 없는 명령을 돌린다.
 
@@ -93,11 +93,14 @@ grep -rnE "(GOCSPX-|sk_live_|sk_test_|AKIA[0-9A-Z]{16}|ghp_|gho_)" \
   {srcGlobs} 2>/dev/null
 ```
 
-**`.env` 자체가 커밋 대상에 올라와 있는지도 본다.**
+**`.env` 자체가 커밋 대상에 올라와 있는지, 이미 커밋됐는지도 본다.**
 
 ```bash
 git status --porcelain | grep -E '^\?\?|^A |^M ' | grep -E '\.env$|\.env\.'
+git diff <base>...HEAD --name-only | grep -E '(^|/)\.env($|\.)'
 ```
+
+두 번째 줄이 이 브랜치가 **이미 커밋한** `.env`를 잡는다. 이 점검은 Green·Refactor 커밋 뒤에 돌기 때문에 `git status`만 보면 커밋된 파일이 보이지 않는다. `<base>`는 이 브랜치를 딴 브랜치다(보통 `main`). 커밋된 `.env`가 나오면 아래 "비밀값이 이미 노출됐다면"을 따른다.
 
 `.env.example`은 올라가도 되지만 **값이 아니라 키 이름만** 있어야 한다.
 
