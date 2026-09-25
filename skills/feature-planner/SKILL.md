@@ -272,6 +272,27 @@ md 파일을 push해도 Issues 탭은 비어 있다. 둘 다 하는 이유: md�
 
 **등록 전에 번호를 맞춘다.** GitHub은 이슈와 PR에 번호를 이어서 매긴다. 기존 이슈·PR이 0개면 `#1`부터 순서대로 붙는다. md 번호에 구멍이 있으면 어긋나므로 **md를 1..N 연속으로 먼저 정리한다.** 안 그러면 "선행 #12" 같은 참조가 전부 틀어진다.
 
+**본문은 이 모양으로 쓴다.** 뒤 단계 스킬이 이 줄들을 그대로 읽으므로 필드 이름과 위치를 바꾸지 않는다.
+
+```markdown
+{무엇을 하는 이슈인지 2~3줄. 크기도 여기에}
+
+**선행**: #11, #28
+
+## Acceptance Criteria
+- [ ] Given [사전 조건], When [행동], Then [기대 결과]
+
+PRD: {prdDir}/{도메인}.md
+```
+
+| 줄 | 누가 읽나 |
+| --- | --- |
+| `**선행**` — 선행이 없으면 `**선행**: 없음` | `/harness:tdd-loop`·`/harness:tdd-auto-loop`가 선행 이슈와 base 브랜치를 정한다 |
+| `## Acceptance Criteria`의 체크박스 | `/harness:test-scenarios`·`harness:ac-verifier`가 AC로 읽는다 |
+| 마지막 줄 `PRD:` | `/harness:test-scenarios`가 여기서 PRD를 연다 |
+
+선행이 없어도 `없음`을 적는다. 없는 것과 안 적은 것을 구분하기 위해서다 — 자율 루프는 이 줄이 없는 이슈를 띄우지 않는다.
+
 ```bash
 gh issue create --title "이슈 제목" --body-file body.md --label "담당:이름,도메인"
 ```
