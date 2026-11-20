@@ -111,7 +111,21 @@ describe('verifyCode', () => {
 });
 ```
 
-- `describe`는 **함수·컴포넌트 단위**로 묶는다
+JUnit이면 시나리오 문장을 **테스트 메서드의 `@DisplayName`**에 그대로 넣는다. 메서드 이름은 대조하지 않는다.
+
+```java
+@Nested
+@DisplayName("verifyCode")
+class VerifyCode {
+    @Test
+    @DisplayName("should reject when code is exactly 10 minutes old")
+    void rejectsAtExactlyTenMinutes() {
+        // ...
+    }
+}
+```
+
+- `describe`(JUnit은 `@Nested` 클래스)는 **함수·컴포넌트 단위**로 묶는다. 클래스에 붙은 `@DisplayName`은 테스트 이름으로 세지 않는다
 - 분류([정상]/[경계]/[예외])는 테스트 이름에 넣지 않는다. 파일 안에서의 순서로 드러난다
 - 시나리오 문장을 임의로 고치지 않는다. 고쳐야 할 만큼 애매하면 시나리오를 먼저 고치자고 말한다
 
@@ -145,7 +159,7 @@ describe('verifyCode', () => {
 node "${CLAUDE_PLUGIN_ROOT}/scripts/check-scenarios.mjs" {N} <base>
 ```
 
-이 스크립트가 시나리오 문서의 체크박스 문장과 이 브랜치가 더한 `it(...)`·`test(...)` 이름을 다중집합으로 비교한다. 불일치가 있으면 종료 코드 1과 함께 어느 문장이 어디에만 있는지 출력한다.
+이 스크립트가 시나리오 문서의 체크박스 문장과 이 브랜치가 더한 `it(...)`·`test(...)` 이름(JUnit은 테스트 메서드의 `@DisplayName`)을 다중집합으로 비교한다. 불일치가 있으면 종료 코드 1과 함께 어느 문장이 어디에만 있는지 출력한다.
 
 `<base>`는 이 브랜치를 딴 브랜치다. 보통 `main`이고, 선행 이슈 브랜치 위에서 시작했으면 그 브랜치다. `main`으로 고정하면 선행 이슈가 더한 테스트까지 세어 불일치가 난다.
 

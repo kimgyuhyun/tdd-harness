@@ -16,6 +16,7 @@
 //   Red 는 커밋 전에 대조하기 때문이다. 범위(..)를 주면 그 범위의 커밋만 센다.
 //
 //   셀 테스트 파일은 .claude/harness.json 의 testGlobs 다. 없으면 *.test.ts, *.test.tsx.
+//   테스트 이름은 it("…")·test("…")와 JUnit 테스트 메서드의 @DisplayName("…")에서 읽는다.
 //   시나리오는 문서의 "## 테스트 시나리오" 절에서만 읽는다. 없으면 파일 전체.
 //
 //   Windows에서 커밋의 부모는 ^ 가 아니라 ~ 로 쓴다. cmd가 ^ 를 이스케이프로 먹는다.
@@ -98,6 +99,27 @@ const norm = (s) =>
 
 const SCEN_LINE = /^- \[[ x]\] \[[^\]]+\] `[^`]+` — (.+?)\s*$/;
 const TEST_NAME = /^\+\s*(?:it|test)(?:\.\w+)?\(\s*(['"`])(.+?)\1/gm;
+const DISPLAY_NAME = /^\+.*?@DisplayName\(\s*"((?:[^"\\]|\\.)*)"\s*\)/;
+
+// JUnit — 메서드에 붙은 @DisplayName("…")을 테스트 이름으로 센다.
+// 클래스(@Nested 포함)에 붙은 것은 테스트가 아니라 묶음 이름이라 뺀다.
+// 어노테이션·빈 줄을 건너뛴 다음 선언 줄에 class·interface·record·enum이 있으면 클래스다.
+function junitNames(diffText) {
+  const ls = diffText.split('\n');
+  const names = [];
+  for (let i = 0; i < ls.length; i++) {
+    const m = DISPLAY_NAME.exec(ls[i]);
+    if (!m) continue;
+    const rest = ls[i].slice(ls[i].indexOf(m[0]) + m[0].length);
+    let decl = /\S/.test(rest.replace(/@\w+(\([^)]*\))?/g, '')) ? rest : null;
+    for (let j = i + 1; decl === null && j < ls.length; j++) {
+      if (!/^[+ ]\s*(@\w+(\(.*\))?\s*)*$/.test(ls[j])) decl = ls[j];
+    }
+    if (decl !== null && /\b(class|interface|record|enum)\b/.test(decl)) continue;
+    names.push(m[1].replace(/\\(.)/g, '$1'));
+  }
+  return names;
+}
 
 // 시나리오는 "## 테스트 시나리오" 절 안에서만 읽는다 (그 절이 없으면 파일 전체).
 // 아래 "## AC 검증"에 원문 그대로 붙인 검증자의 추가 시나리오 제안도 같은 모양이라,
@@ -131,7 +153,7 @@ if (!isRange) {
     diff += '\n' + readFileSync(f, 'utf8').replace(/^/gm, '+');
   }
 }
-const tests = [...diff.matchAll(TEST_NAME)].map((m) => norm(m[2]));
+const tests = [...[...diff.matchAll(TEST_NAME)].map((m) => m[2]), ...junitNames(diff)].map(norm);
 
 const count = (arr) => arr.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map());
 const cs = count(scenarios);
