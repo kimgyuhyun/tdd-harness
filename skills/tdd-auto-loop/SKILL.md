@@ -93,7 +93,7 @@ Agent 도구의 `subagent_type`에 **범위 이름 `harness:ac-verifier`를 그�
 node "${CLAUDE_PLUGIN_ROOT}/scripts/check-scenarios.mjs" {N} {base}...{branch}
 ```
 
-이 스크립트가 시나리오 문서의 체크박스 문장과 그 브랜치가 더한 `it(...)`·`test(...)` 이름을 다중집합으로 비교한다. 종료 코드가 1이면 `collect_mismatch`, 2면 `scenario_check_error`다 — 2는 불일치가 아니라 대조를 못 한 것이다(문서·설정·git 오류).
+이 스크립트가 시나리오 문서의 체크박스 문장과 그 브랜치가 더한 `it(...)`·`test(...)` 이름(JUnit은 테스트 메서드의 `@DisplayName`)을 다중집합으로 비교한다. 종료 코드가 1이면 `collect_mismatch`, 2면 `scenario_check_error`다 — 2는 불일치가 아니라 대조를 못 한 것이다(문서·설정·git 오류).
 
 `{branch}`는 JSON의 브랜치, `{base}`는 메인이 넘긴 base다. 범위로 주면 메인 체크아웃이 어디에 있든 그 브랜치의 커밋만 센다. `main`으로 고정하면 선행 브랜치 위에 쌓은 이슈에서 선행 이슈의 테스트까지 센다.
 
