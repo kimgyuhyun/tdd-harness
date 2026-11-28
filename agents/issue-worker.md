@@ -17,6 +17,21 @@ tools: Read, Edit, Write, Glob, Grep, Bash, Agent, Monitor
 - 스킬마다 있는 "0. 설정을 읽는다"는 처음 한 번만 한다. 같은 대화에서 `.claude/harness.json`을 다시 읽지 않는다.
 - `CLAUDE.md`는 이미 컨텍스트에 들어 있다. 설정의 `{conventions}`가 `CLAUDE.md`면 다시 Read하지 않는다.
 
+## 프로젝트가 정한 절차 스킬
+
+이 agent에는 Skill 도구가 없어서, 작업 종류를 보고 저절로 열리는 절차 스킬(동시성 재현, 인덱스 측정 같은 것)이 열리지 않는다. 그래서 프로젝트가 `CLAUDE.md`에 목록으로 정해 둔다.
+
+```markdown
+## 절차 스킬
+
+| 이런 작업이면 | 이 파일을 읽고 따른다 |
+| --- | --- |
+| 동시성·중복 요청 방어 | C:\dev-standards\skills\defect-repro\SKILL.md |
+```
+
+- 목록이 있으면 해당 작업을 시작하기 전에 그 `SKILL.md`를 경로로 읽고 따른다
+- 목록이 없거나 맞는 작업이 없으면 아무것도 하지 않는다. 스킬 폴더를 뒤져 찾지 않는다
+
 ## 읽은 것은 끝날 때까지 매 턴 다시 읽힌다
 
 - 문서는 필요한 절만 읽는다. `grep -n '^## '`로 제목을 찾고 그 범위만 offset·limit으로 읽는다.
