@@ -61,7 +61,7 @@ cat .claude/harness.json
 
 Agent 도구의 `subagent_type`에 **범위 이름 `harness:ac-verifier`를 그대로 쓴다.** 프로젝트나 개인 `.claude/agents/`에 같은 이름이 있으면 그쪽이 플러그인 에이전트를 덮으므로, 범위 이름을 써야 이 하네스의 검증자가 확실히 돈다.
 
-**검증자 출력은 원문 그대로 `{scenariosDir}/issue-{N}.md` 하단 `## AC 검증` 절에 붙인다.** 이슈 agent는 그 아래 `### 구현자 이견`에만 쓰고 **검증자의 표를 고치지 않는다.** 사실 확인이 갈리면 파일 경로를 주고 검증자를 다시 띄운다. 6단계 보안 점검 결과도 같은 문서에 `## 보안 점검` 절로 남기고, 둘을 `docs: 이슈 {N}의 AC 검증과 보안 점검 결과를 남긴다` **한 커밋**으로 묶는다.
+**검증자가 자기 출력을 원문 그대로 `{scenariosDir}/issue-{N}.md` 하단 `## AC 검증` 절에 직접 붙이고, 이슈 agent에게는 요약만 돌려준다.** 이슈 agent는 원문을 옮겨 쓰지 않는다(#40에서는 옮겨 쓰느라 출력 8천 토큰을 썼다). 그 아래 `### 구현자 이견`에만 쓰고 **검증자의 표를 고치지 않는다.** 사실 확인이 갈리면 파일 경로를 주고 검증자를 다시 띄운다. 6단계 보안 점검 결과도 같은 문서에 `## 보안 점검` 절로 남기고, 둘을 `docs: 이슈 {N}의 AC 검증과 보안 점검 결과를 남긴다` **한 커밋**으로 묶는다.
 
 판정표를 구현자가 다시 쓰면, 검증자가 무엇을 틀렸는지가 기록에서 사라진다. 원문을 남기는 것은 검증자를 믿기 위해서가 아니라 **검증자를 나중에 채점하기 위해서다.**
 
@@ -193,24 +193,29 @@ git stash push -u -m "harness: #{N} 남은 변경"
 
 ### 만드는 agent
 
+Agent 도구의 `subagent_type`은 **범위 이름 `harness:issue-worker`**다. 일반 agent를 쓰지 않는다.
+
+이 agent는 도구를 꼭 필요한 것만 받는다(Read·Edit·Write·Glob·Grep·Bash·Agent·Monitor). 일반 agent는 쓰지 않는 도구 설명과 스킬 목록 때문에 첫 턴부터 약 6만 토큰이었고, 그것이 89턴 내내 다시 읽혔다(#40). 도구 5개인 `harness:ac-verifier`는 1.6만이었다. 대신 Skill 도구가 없으므로 단계 스킬은 `SKILL.md`를 경로로 읽게 한다. 하네스 루트는 위 대조 스크립트 경로에서 `/scripts/check-scenarios.mjs`를 뗀 것이다.
+
 ```
 너는 이슈 {N} "{제목}"을 시나리오부터 보안 점검까지 만든다. PR은 만들지 않는다 — 메인이 따로 올린다.
-아래 여섯 단계를 순서대로, 중간에 멈추지 말고 끝까지 수행하라.
+하네스 루트: ${CLAUDE_PLUGIN_ROOT}
+아래 여섯 단계를 순서대로, 중간에 멈추지 말고 끝까지 수행하라. "수행"은 그 SKILL.md를 읽고 절차를 따른다는 뜻이다.
 
-  1. Skill 도구로 harness:test-scenarios 를 부른다
-  2. Skill 도구로 harness:tdd-red        를 부른다
-  3. Skill 도구로 harness:tdd-green      를 부른다
-  4. Agent 도구로 subagent_type "harness:ac-verifier" 를 띄워 AC 충족을 독립 검증받고,
-     받은 출력을 {scenariosDir}/issue-{N}.md 의 ## AC 검증 절에 원문 그대로 붙인다.
+  1. {하네스 루트}/skills/test-scenarios/SKILL.md 를 수행한다
+  2. {하네스 루트}/skills/tdd-red/SKILL.md        를 수행한다
+  3. {하네스 루트}/skills/tdd-green/SKILL.md      를 수행한다
+  4. Agent 도구로 subagent_type "harness:ac-verifier" 를 띄워 AC 충족을 독립 검증받는다.
+     검증자가 원문을 {scenariosDir}/issue-{N}.md 의 ## AC 검증 절에 직접 붙이고 요약만 돌려준다 — 옮겨 쓰지 마라.
      이견이 있으면 그 아래 ### 구현자 이견 에만 쓴다. 검증자의 표를 고치지 마라
-  5. Skill 도구로 harness:tdd-refactor   를 부른다
-  6. Skill 도구로 harness:security-review 를 부른다
+  5. {하네스 루트}/skills/tdd-refactor/SKILL.md   를 수행한다
+  6. {하네스 루트}/skills/security-review/SKILL.md 를 수행한다
 
 precheck는 메인이 이미 했다 — 다시 하지 마라.
   {precheck 결과 한 줄: AC 체크박스 있음 · 워킹트리 깨끗 · 브랜치 없음 · 도커 켜짐 · gh 인증}
 
 먼저 .claude/harness.json 을 읽어라. 아래 중괄호 값은 전부 거기서 온다.
-그 다음 {conventions} 를 읽어라. 그리고 구현 전에 아래를 반드시 읽어라.
+CLAUDE.md는 이미 컨텍스트에 있다 — {conventions}가 CLAUDE.md면 다시 읽지 마라. 구현 전에 아래를 반드시 읽어라.
   {specDoc} 의 해당 절
   {prdDir}/{도메인}.md 의 확정된 ADR
 
@@ -236,17 +241,18 @@ commitlint 주의 — 제목을 대문자로 시작하면 거부된다 (subject-
 {JSON 스키마}
 ```
 
-**Skill 도구를 쓸 수 없는 서브에이전트라면** 메인이 프롬프트를 조립할 때 각 줄을 `<하네스 루트>/skills/test-scenarios/SKILL.md 를 읽고 수행` 형태의 **절대 경로**로 바꿔 채워 넣는다. 하네스 루트는 위 대조 스크립트 명령의 경로에서 `/scripts/check-scenarios.mjs`를 뗀 것이다 — 스킬 본문의 플러그인 경로 변수는 스킬을 불러올 때 이미 실제 경로로 바뀌어 있다. 메인이 손으로 쓰는 프롬프트에서는 바뀌지 않으므로, 변수를 옮겨 쓰지 말고 그 실제 경로를 쓴다.
+메인이 프롬프트를 조립할 때 `{하네스 루트}`에는 **실제 절대 경로**를 채워 넣는다. 이 스킬 본문의 플러그인 경로 변수는 스킬을 불러올 때 이미 실제 경로로 바뀌어 있으니 그 값을 쓰면 된다. 메인이 손으로 쓰는 프롬프트에서는 변수가 바뀌지 않으므로, 변수를 그대로 옮겨 쓰지 않는다.
 
 ### PR agent
 
-메인의 판정(아래 "메인의 SKIP 판정"에서 `pr_url`을 뺀 나머지)이 전부 통과했을 때만 띄운다.
+메인의 판정(아래 "메인의 SKIP 판정"에서 `pr_url`을 뺀 나머지)이 전부 통과했을 때만 띄운다. 이 agent도 `subagent_type`은 `harness:issue-worker`다.
 
 ```
 너는 이슈 {N} "{제목}"의 PR만 올린다. 코드는 이미 다 만들어져 커밋돼 있다.
+하네스 루트: ${CLAUDE_PLUGIN_ROOT}
 
   git switch {branch}
-  Skill 도구로 harness:create-pr 를 부른다
+  {하네스 루트}/skills/create-pr/SKILL.md 를 읽고 수행한다
 
 PR의 base는 {base}다. 본문에 closes #{N}을 넣는다.
 PR에 필요한 것은 저장소에 다 있다 — git log {base}..{branch} 의 단계 커밋,
@@ -480,6 +486,7 @@ gh issue comment {N} --body-file {리포트파일}
 | `e2e_failed`            | E2E가 실패했다                             |
 | `push_failed`           | push가 거부됐다                            |
 | `adr_todo`              | 구조 결정이 필요한데 문서에 답이 없다      |
+| `env_fact_unknown`      | 실제 환경에서만 확인되는 사실(프록시 뒤 IP 등)이 문서에 없고, 사용자 개발 환경을 건드리지 않고는 확인할 수 없다 |
 | `db_drift`              | 개발 DB가 브랜치와 어긋난다 (리셋 금지)    |
 | `tests_failing`         | 실패 중인 테스트가 남아 있다               |
 | `schema_violation`      | agent가 스키마를 어겼다 (복구 요청 후에도) |
