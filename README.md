@@ -11,7 +11,7 @@
 | `/harness:feature-planner`  | 아이디어 → 확정 사양 → PRD·ADR → GitHub 이슈             |
 | `/harness:test-scenarios`   | 이슈 하나의 시그니처를 확정하고 시나리오를 뽑는다        |
 | `/harness:tdd-red`          | 시나리오를 실패하는 테스트로 옮기고 빨간불을 확인한다    |
-| `/harness:tdd-green`        | 테스트를 하나씩 통과시키는 최소 구현                     |
+| `/harness:tdd-green`        | 대상 메서드 하나씩 통과시키는 최소 구현                  |
 | `/harness:tdd-refactor`     | 초록불을 유지한 채 구조만 고친다                         |
 | `/harness:security-review`  | 타입·보안을 3분류하고 🔴만 고친다                        |
 | `/harness:e2e-write`        | 사용자 스토리를 Playwright 시나리오로                    |
@@ -22,6 +22,7 @@
 | 그 외                       | 하는 일                                                  |
 | --------------------------- | -------------------------------------------------------- |
 | `harness:ac-verifier` 에이전트 | Green 뒤에 AC 충족을 독립 검증한다. 구현자가 아닌 다른 눈 |
+| `harness:issue-worker` 에이전트 | 두 루프의 작업 agent. 도구를 꼭 필요한 것만 받아 매 턴 기본 컨텍스트가 작다. 스킬은 `SKILL.md`를 경로로 읽는다 |
 | `hooks/block-commands.mjs`  | `blockedCommands`에 적힌 명령을 PreToolUse에서 막는다     |
 | `scripts/check-scenarios.mjs` | 시나리오 문장 ↔ 더한 테스트 이름을 기계로 대조한다       |
 
