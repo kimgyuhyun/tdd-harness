@@ -1,6 +1,6 @@
 ---
 name: tdd-auto-loop
-description: 이슈를 사람에게 묻지 않고 순서대로 계속 만드는 자율 루프. 이슈 하나는 한 agent가 시나리오부터 PR까지 통째로 끝내고, 끝나면 다음 이슈로 바로 넘어간다. {buildOrder}에 적힌 순서대로 끝까지 간다. 막히면 사람에게 묻지 않고 이슈에 코멘트를 남기고 그 이슈만 건너뛴다. 사용자가 "/harness:tdd-auto-loop", "/harness:tdd-auto-loop 12", "쭉쭉 진행", "계속 만들어", "알아서 완주해줘", "무인으로 진행"이라고 할 때 사용한다. 번호를 주면 그 이슈부터, 안 주면 {buildOrder}의 다음 미완료 이슈부터 시작한다.
+description: 이슈를 사람에게 묻지 않고 순서대로 계속 만드는 자율 루프. 이슈 하나는 한 agent가 시나리오부터 보안 점검까지 통째로 끝내고 PR은 새 agent가 올리며, 끝나면 다음 이슈로 바로 넘어간다. {buildOrder}에 적힌 순서대로 끝까지 간다. 막히면 사람에게 묻지 않고 이슈에 코멘트를 남기고 그 이슈만 건너뛴다. 사용자가 "/harness:tdd-auto-loop", "/harness:tdd-auto-loop 12", "쭉쭉 진행", "계속 만들어", "알아서 완주해줘", "무인으로 진행"이라고 할 때 사용한다. 번호를 주면 그 이슈부터, 안 주면 {buildOrder}의 다음 미완료 이슈부터 시작한다.
 disable-model-invocation: true
 ---
 
@@ -37,13 +37,16 @@ cat .claude/harness.json
 
 ## 나누는 단위는 이슈다
 
-**이슈 하나 안에서 역할을 나누지 않는다.** 한 agent가 시나리오부터 PR까지 통째로 끝낸다.
+**이슈 하나 안에서 역할을 나누지 않는다.** 한 agent가 시나리오부터 보안 점검까지 통째로 끝낸다.
 
 ```
-이슈 하나 = agent 하나
+이슈 하나 = 만드는 agent 하나 (+ PR agent)
 
-  0 precheck → 1 시나리오 → 2 Red → 3 Green
-  → 4 AC검증 → 5 Refactor → 6 보안 → 7 PR
+  [메인] precheck
+  [만드는 agent] 1 시나리오 → 2 Red → 3 Green
+                 → 4 AC검증 → 5 Refactor → 6 보안
+  [메인] 판정
+  [PR agent] 7 PR
 ```
 
 나누는 건 **이슈 목록**이다. 사람이 여럿이면 목록을 몫으로 나눠 맡고, 각자 자기 몫을 순서대로 끝까지 만든다. 그러면 각자 자기가 만든 기능을 알고 있으니 그대로 맡아 유지보수하면 된다.
@@ -62,6 +65,16 @@ Agent 도구의 `subagent_type`에 **범위 이름 `harness:ac-verifier`를 그�
 
 판정표를 구현자가 다시 쓰면, 검증자가 무엇을 틀렸는지가 기록에서 사라진다. 원문을 남기는 것은 검증자를 믿기 위해서가 아니라 **검증자를 나중에 채점하기 위해서다.**
 
+### 예외 둘 — PR은 새 agent가 올린다
+
+7단계(PR)는 만드는 agent가 아니라 **메인이 새로 띄운 PR agent**가 한다.
+
+agent는 턴마다 그때까지 쌓인 대화 전체를 다시 읽는다. 그래서 뒤 단계일수록 비싸다. 실제로 이슈 #40에서 PR 단계는 12턴이었는데, 그 시점에 쌓인 대화가 약 24만 토큰이라 전체 처리량의 18.7%를 썼다. Green 단계(19.0%)와 같은 크기다. PR 단계가 하는 일은 커밋 목록과 diff를 요약하고 검증을 돌려 push하는 것뿐이라, 앞 단계의 대화가 필요 없다. 새 agent는 작은 대화로 시작해 같은 일을 훨씬 싸게 한다.
+
+인수인계 손실도 거의 없다. PR에 필요한 것은 전부 저장소에 있다 — 단계 커밋, 시나리오 문서, `## AC 검증`·`## 보안 점검` 절. 코드를 이해해야 하는 단계(1~6)는 그대로 한 agent가 한다.
+
+덤으로 **메인의 판정이 PR보다 앞선다.** 시나리오 대조가 어긋난 이슈는 PR이 생기기 전에 걸러진다.
+
 ---
 
 ## 이 스킬을 부르는 것이 곧 승인이다
@@ -77,10 +90,12 @@ Agent 도구의 `subagent_type`에 **범위 이름 `harness:ac-verifier`를 그�
 ```
 반복 {
   1. {buildOrder} 에서 다음 이슈를 고르고, 선행 이슈를 보고 base를 정한다
-  2. agent 하나 띄운다  (그 이슈를 통째로)
-  3. JSON 받아 OK / SKIP 판정 (대조 스크립트를 직접 돌린다)
-  4. 워킹트리를 비운다  (남은 변경은 stash로)
-  5. OK면 다음 이슈로. SKIP이면 이슈에 코멘트 남기고 다음 이슈로
+  2. precheck 를 돌린다  (아래 "0 · precheck")
+  3. 만드는 agent 하나 띄운다  (1~6단계를 통째로)
+  4. JSON 받아 OK / SKIP 판정 (대조 스크립트를 직접 돌린다)
+  5. OK면 PR agent 를 띄운다  (7단계만). 받은 pr_url 로 판정을 마친다
+  6. 워킹트리를 비운다  (남은 변경은 stash로)
+  7. OK면 다음 이슈로. SKIP이면 이슈에 코멘트 남기고 다음 이슈로
 }
 {buildOrder}의 마지막 이슈까지
 ```
@@ -124,14 +139,14 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/check-scenarios.mjs" {N} {base}...{branch}
 
 **agent가 죽으면(사망·정지·오류) 그 이슈는 딱 한 번만 다시 띄운다. 두 번째로 죽으면 재시도하지 말고 `agent_died_2x`로 SKIP하고 사람에게 넘긴다.**
 
-다시 띄울 때는 프롬프트 끝에 아래를 붙인다. 붙이지 않으면 재시도 agent는 죽은 agent가 만든 브랜치를 보고 precheck에서 `branch_exists`로 SKIP한다 — 재시도가 아무것도 안 하고 끝난다.
+만드는 agent를 다시 띄울 때는 프롬프트 끝에 아래를 붙인다. 메인도 이번 precheck에서는 `branch_exists`를 보지 않는다 — 보면 죽은 agent가 만든 브랜치 때문에 재시도가 아무것도 안 하고 끝난다.
 
 ```
 [재시도] 이 이슈는 한 번 죽었다. {branch}가 있으면 새로 만들지 말고 그 브랜치로 간다 (없으면 처음처럼 {base}에서 딴다).
 git log {base}..{branch} 의 단계 커밋으로 끝난 단계를 확인하고, 그다음 단계부터 이어서 한다.
-PR이 이미 있으면(gh pr view {branch}) 새로 만들지 말고 그 URL을 쓴다.
-precheck의 branch_exists는 이번에는 보지 않는다.
 ```
+
+PR agent가 죽으면 같은 한도(한 번)로 PR agent만 다시 띄운다. 만드는 agent를 다시 띄우지 않는다 — 1~6단계는 이미 커밋돼 있다. PR이 이미 있으면(`gh pr view {branch}`) 새로 만들지 말고 그 URL을 쓰라고 붙인다.
 
 **이슈 하나에 90분을 넘기면 결과와 무관하게 멈추고 사람에게 넘긴다.**
 
@@ -139,7 +154,7 @@ precheck의 branch_exists는 이번에는 보지 않는다.
 
 ### 이슈가 끝날 때마다 워킹트리를 비운다 — 안 그러면 뒤 이슈가 전부 SKIP된다
 
-agent는 모두 같은 체크아웃에서 돈다. 한 agent가 커밋하지 않은 변경을 남기고 끝나면(SKIP·사망·시간 초과), 다음 agent는 precheck에서 `dirty_worktree`로 SKIP하고 그다음 agent도 똑같이 SKIP한다. 하나 막힌 것이 루프 전체를 세운다.
+agent는 모두 같은 체크아웃에서 돈다. 한 agent가 커밋하지 않은 변경을 남기고 끝나면(SKIP·사망·시간 초과), 다음 이슈는 precheck에서 `dirty_worktree`로 SKIP되고 그다음 이슈도 똑같이 SKIP된다. 하나 막힌 것이 루프 전체를 세운다.
 
 그래서 agent가 끝나면 결과와 무관하게 메인이 비운다.
 
@@ -176,11 +191,12 @@ git stash push -u -m "harness: #{N} 남은 변경"
 
 ## 이슈 하나를 도는 agent 프롬프트
 
-```
-너는 이슈 {N} "{제목}"을 처음부터 끝까지 만든다.
-아래 여덟 단계를 순서대로, 중간에 멈추지 말고 끝까지 수행하라.
+### 만드는 agent
 
-  0. precheck
+```
+너는 이슈 {N} "{제목}"을 시나리오부터 보안 점검까지 만든다. PR은 만들지 않는다 — 메인이 따로 올린다.
+아래 여섯 단계를 순서대로, 중간에 멈추지 말고 끝까지 수행하라.
+
   1. Skill 도구로 harness:test-scenarios 를 부른다
   2. Skill 도구로 harness:tdd-red        를 부른다
   3. Skill 도구로 harness:tdd-green      를 부른다
@@ -189,16 +205,22 @@ git stash push -u -m "harness: #{N} 남은 변경"
      이견이 있으면 그 아래 ### 구현자 이견 에만 쓴다. 검증자의 표를 고치지 마라
   5. Skill 도구로 harness:tdd-refactor   를 부른다
   6. Skill 도구로 harness:security-review 를 부른다
-  7. Skill 도구로 harness:create-pr      를 부른다
+
+precheck는 메인이 이미 했다 — 다시 하지 마라.
+  {precheck 결과 한 줄: AC 체크박스 있음 · 워킹트리 깨끗 · 브랜치 없음 · 도커 켜짐 · gh 인증}
 
 먼저 .claude/harness.json 을 읽어라. 아래 중괄호 값은 전부 거기서 온다.
 그 다음 {conventions} 를 읽어라. 그리고 구현 전에 아래를 반드시 읽어라.
   {specDoc} 의 해당 절
   {prdDir}/{도메인}.md 의 확정된 ADR
 
+**문서는 필요한 절만 읽어라.** 전체를 Read하지 말고, 제목(`^## `)을 grep으로 찾아 그 범위만 offset·limit으로 읽는다.
+읽은 것은 끝날 때까지 매 턴 다시 읽히므로, 처음에 한 번 크게 읽으면 뒤의 모든 턴이 비싸진다.
+
 **거기 정해진 값을 네가 다시 정하지 마라.** 이미 정해져 있다.
 
-브랜치: {branch}  ({base} 에서 딴다. PR의 base도 {base})
+브랜치: {branch}  ({base} 에서 딴다)
+push하지 마라. 커밋만 한다.
 
 **단계마다 커밋하라. 마지막에 한 번만 커밋하지 마라.**
   1단계 끝 → docs: {제목}의 테스트 시나리오를 도출
@@ -216,7 +238,31 @@ commitlint 주의 — 제목을 대문자로 시작하면 거부된다 (subject-
 
 **Skill 도구를 쓸 수 없는 서브에이전트라면** 메인이 프롬프트를 조립할 때 각 줄을 `<하네스 루트>/skills/test-scenarios/SKILL.md 를 읽고 수행` 형태의 **절대 경로**로 바꿔 채워 넣는다. 하네스 루트는 위 대조 스크립트 명령의 경로에서 `/scripts/check-scenarios.mjs`를 뗀 것이다 — 스킬 본문의 플러그인 경로 변수는 스킬을 불러올 때 이미 실제 경로로 바뀌어 있다. 메인이 손으로 쓰는 프롬프트에서는 바뀌지 않으므로, 변수를 옮겨 쓰지 말고 그 실제 경로를 쓴다.
 
-### 0 · precheck
+### PR agent
+
+메인의 판정(아래 "메인의 SKIP 판정"에서 `pr_url`을 뺀 나머지)이 전부 통과했을 때만 띄운다.
+
+```
+너는 이슈 {N} "{제목}"의 PR만 올린다. 코드는 이미 다 만들어져 커밋돼 있다.
+
+  git switch {branch}
+  Skill 도구로 harness:create-pr 를 부른다
+
+PR의 base는 {base}다. 본문에 closes #{N}을 넣는다.
+PR에 필요한 것은 저장소에 다 있다 — git log {base}..{branch} 의 단계 커밋,
+{scenariosDir}/issue-{N}.md 의 시나리오·## AC 검증·## 보안 점검 절. 소스 코드 본문은 읽지 마라.
+코드를 고치지 마라. 검증이나 E2E가 실패하면 고치지 말고 SKIP한다.
+
+{자율 모드 블록}
+출력은 맨 마지막에 JSON 한 블록만이다:
+{"issue": {N}, "status": "OK", "reason": null, "commit": "<짧은 SHA>", "pr_url": "<URL>", "e2e": "<passed|failed|skipped_not_configured>"}
+```
+
+메인은 이 JSON의 `pr_url`·`e2e`·`commit`을 만드는 agent의 JSON에 채워 넣고 판정을 마친다. PR agent가 SKIP하면 그 `reason`(`commitlint_failed`·`e2e_failed`·`push_failed` 등)이 이슈의 사유가 된다.
+
+### 0 · precheck — 메인이 한다
+
+만드는 agent를 띄우기 전에 **메인이** 돌린다. agent에게 시키면 이미 확인한 것을 다시 확인하느라 턴을 쓰고, 그 턴의 출력이 뒤의 모든 턴에 다시 읽힌다(#40에서 13턴, 처리량의 8.6%). 결과는 한 줄로 agent 프롬프트에 넣는다.
 
 ```bash
 gh issue view {N} --json number,title,body,labels,state
@@ -232,7 +278,9 @@ docker info > /dev/null 2>&1
 | 컨테이너 런타임이 켜져 있는가 | `docker_off`   |
 | `gh` 인증됐는가      | `gh_unauthenticated`    |
 
-선행 이슈는 메인이 base를 정하면서 이미 봤다. agent는 다시 보지 않는다 — 열려 있다고 SKIP하면 선행 위에 쌓은 이슈가 전부 막힌다.
+어긋나면 agent를 띄우지 않고 그 사유로 SKIP한다.
+
+선행 이슈는 base를 정하면서 이미 봤다. 여기서 다시 보지 않는다 — 열려 있다고 SKIP하면 선행 위에 쌓은 이슈가 전부 막힌다.
 
 ### 진행 중 스스로 확인할 것
 
@@ -246,7 +294,7 @@ docker info > /dev/null 2>&1
 | 4     | AC가 전부 ✅인가 (⚠️ 부분 충족도 갭이다)   | `ac_gap`               |
 | 5     | 롤백 후에도 테스트가 깨져 있는가          | `refactor_broke_tests` |
 | 6     | `blocking` 항목이 있는가                  | `security_blocking`    |
-| 7     | commitlint · E2E · push                   | 각각 `*_failed`        |
+| 7 (PR agent) | commitlint · E2E · push            | 각각 `*_failed`        |
 
 Red 조건이 가장 중요하다. **구현이 없는데 통과했다는 건 그 테스트가 가짜라는 뜻이다.** 통과한 테스트가 있으면 그걸 고쳐서 실패시키는 게 아니라 SKIP한다.
 
@@ -292,7 +340,7 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 [자율 모드]
 - 이 작업은 사람이 지켜보지 않는다. 스킬 안의 사용자 승인 게이트는 네가 판단해 통과시킨다.
 - 사람에게 묻지 마라. 확인·승인·선택을 요청하지 마라.
-- 맡은 이슈는 중간에 멈추지 말고 PR까지 끝까지 간다. 단계 사이에 보고하지 않는다.
+- 맡은 단계는 중간에 멈추지 말고 끝까지 간다. 단계 사이에 보고하지 않는다.
 - 결정이 필요하면 먼저 문서를 뒤져라 — {specDoc}, {prdDir}/{도메인}.md, {adrDir}/{도메인}.md,
   이슈 AC, 기존 코드. 거기 답이 있으면 그대로 쓴다.
 - 문서에도 없고 추측하면 나중에 뜯을 구조 결정이면 SKIP한다. 묻지 말고 SKIP이다.
@@ -337,6 +385,8 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 
 `status`는 `OK` 또는 `SKIP`. SKIP이면 `stopped_at`에 어느 단계였는지, `reason`에 사유 코드를 넣는다.
 
+만드는 agent는 `pr_url`·`e2e`를 `null`로 낸다. 메인이 PR agent의 JSON으로 채운다(`commit`도 PR agent 값으로 덮는다).
+
 `ac_passed`는 **✅만 셌을 때 전부인지**다. `ac_partial`은 **⚠️ 부분 충족의 개수**다. 둘을 나눠 두는 이유가 있다. 실제로 AC 하나가 ⚠️인 채로 `ac_passed: true`가 나와 그대로 머지된 적이 있다. 판정에 ⚠️를 담을 칸이 없으면 agent는 그걸 ✅ 쪽으로 반올림한다.
 
 `tests_total`은 **저장소 전체 스위트**, `tests_added`는 **이번 이슈가 더한 개수**다. `scenario_count`와 대조하는 건 `tests_added`다. 둘을 구분하지 않으면 멀쩡한 결과를 `collect_mismatch`로 잘못 SKIP한다.
@@ -363,7 +413,9 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 | `check-scenarios.mjs` 종료 코드 2      | `scenario_check_error` |
 | `tests_failed > 0`                     | `tests_failing`    |
 | `blocking`이 비어있지 않음             | `security_blocking` |
-| `pr_url`이 없음                        | `push_failed`      |
+| `pr_url`이 없음 (PR agent 뒤에 본다)   | PR agent의 `reason`, 없으면 `push_failed` |
+
+`pr_url`을 뺀 나머지 줄은 **PR agent를 띄우기 전에** 본다. 하나라도 걸리면 PR agent를 띄우지 않는다.
 
 **`ac_partial > 0`이면 SKIP이고, `needs_decision`에 그 AC를 담아 올린다.** 부분 충족을 "범위 밖으로 인정한다"고 판단하는 것은 **사람의 결정**이다. 자율 루프가 그 판단을 대신하면, 이슈를 닫을 근거가 없는 PR이 조용히 머지된다.
 
