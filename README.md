@@ -64,6 +64,34 @@ claude plugin install harness@tdd-harness
 
 팀 전체에 자동 배포하려면 공식 문서의 **Configure team marketplaces**를 따라 `.claude/settings.json`의 `extraKnownMarketplaces`·`enabledPlugins`에 넣는다.
 
+### Codex에서 쓰기
+
+같은 저장소를 Codex도 읽는다. 스킬(`skills/`)·훅 스크립트·프로젝트 설정(`.claude/harness.json`)은 두 도구가 같이 쓰고, 도구마다 다른 것만 따로 둔다.
+
+| 무엇 | Claude Code | Codex |
+| --- | --- | --- |
+| 플러그인 매니페스트 | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` |
+| 마켓플레이스 | `.claude-plugin/marketplace.json` | `.agents/plugins/marketplace.json` |
+| 훅 배선 | `hooks/hooks.json` (`${CLAUDE_PLUGIN_ROOT}`) | `.codex-plugin/plugin.json`의 `hooks` (`${PLUGIN_ROOT}`) |
+| 에이전트 | `agents/*.md` (본문) | `agents/*.toml` (md를 읽으라는 껍데기) |
+
+1. 마켓플레이스를 등록한다.
+
+   ```powershell
+   codex plugin marketplace add C:\tdd-harness
+   ```
+
+2. Codex 앱의 플러그인 화면에서 `TDD Harness`의 `harness`를 설치한다. 공식 문서가 로컬 플러그인 설치·확인은 앱에서 하라고 한다. 플러그인 훅은 설치 뒤 앱에서 검토·신뢰해야 돈다.
+3. 에이전트 폴더를 연결한다(관리자 권한 불필요). `~/.codex/agents`가 이미 있으면 그 안에 TOML 두 개를 복사한다.
+
+   ```powershell
+   New-Item -ItemType Junction -Path $HOME\.codex\agents -Target C:\tdd-harness\agents
+   ```
+
+- 에이전트 TOML은 하네스가 `C:\tdd-harness`에 있다고 가정한다. 다른 곳에 클론했으면 두 TOML의 경로를 고친다.
+- Codex는 설치할 때 플러그인을 캐시에 복사한다. 이 저장소를 고친 뒤에는 `codex plugin marketplace upgrade tdd-harness` 후 앱에서 다시 설치해야 반영된다.
+- 루프 스킬(`tdd-loop`·`tdd-auto-loop`)에는 "Codex에서 돌릴 때" 절이 있다. Claude 전용 표현(Agent 도구, `SendMessage`, `${CLAUDE_PLUGIN_ROOT}`)을 Codex에서 어떻게 읽는지 적었다.
+
 ---
 
 ## 프로젝트 설정 — `.claude/harness.json`
@@ -117,6 +145,7 @@ claude plugin install harness@tdd-harness
 
 - `pattern` — 대소문자 무시 정규식. **`^`로 앵커하지 않는다**
 - `unless` — 같은 세그먼트에 이게 있으면 통과. 없으면 `null`
+- `caseSensitive` — `true`면 대소문자를 가린다. `git branch -D`(강제 삭제)와 `-d`(병합된 것만 삭제)처럼 대소문자가 뜻을 가를 때만 쓴다. 없으면 `false`
 - `reason` — 막혔을 때 에이전트가 읽는 문장. 왜 막는지를 쓴다
 
 앵커를 쓰지 않는 이유가 있다. `^docker`처럼 줄 머리에 걸면 `sudo docker`, `& docker`, `/usr/bin/docker`, `env A=1 docker`가 전부 통과한다. 훅은 명령을 세그먼트로 쪼개고(`;` `&&` `||` `|` 줄바꿈), 래퍼(`sudo`·`env`·`VAR=1`·`time`·괄호·따옴표 친 절대 경로)를 벗긴 뒤에 찾는다. 공백이 든 따옴표 인자와 heredoc·PowerShell here-string 본문은 사람이 읽는 텍스트로 보고 빼므로 커밋 메시지에 명령 이름이 들어가도 막히지 않는다. 단 셸이 그걸 코드로 받으면 빼지 않는다 — `sh -c "…"`·`pwsh -Command "…"`·`cmd /c "…"`(셸이 `timeout`·`docker compose exec` 뒤에 와도, `.exe`·경로가 붙어도), `… | sh`, `bash <<EOF`. `node -e`·`python -c`처럼 다른 언어로 감싼 명령은 보지 못한다.

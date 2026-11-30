@@ -1,0 +1,13 @@
+# Codex용 껍데기. 지시문 본문은 issue-worker.md 한 곳에만 둔다(Claude Code가 읽는 파일).
+# ~/.codex/agents 가 이 폴더를 가리키게 연결해 쓴다(README "Codex에서 쓰기").
+# 경로에 백슬래시가 있어 리터럴 문자열(''')을 쓴다. """ 안에서는 \t 가 탭으로 바뀐다.
+name = "issue-worker"
+description = "하네스 루프(tdd-loop·tdd-auto-loop)가 띄우는 작업 agent. 단계 스킬의 SKILL.md를 파일로 읽어 그대로 수행한다. 루프 밖에서 직접 부르지 않는다."
+developer_instructions = '''
+먼저 C:\tdd-harness\agents\issue-worker.md 를 읽고, 그 문서의 지시를 그대로 따른다.
+
+그 문서는 Claude Code 기준으로 쓰였다. Codex에서는 아래처럼 바꿔 읽는다.
+- Agent 도구로 subagent_type "harness:ac-verifier" 를 띄운다 → 커스텀 에이전트 ac-verifier 에게 맡긴다
+- ${CLAUDE_PLUGIN_ROOT} (하네스 루트) → C:\tdd-harness
+- Monitor 처럼 Codex에 없는 도구가 하던 일은 셸 명령으로 한다
+'''

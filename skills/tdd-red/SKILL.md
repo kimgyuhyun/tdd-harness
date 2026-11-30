@@ -159,6 +159,8 @@ class VerifyCode {
 node "${CLAUDE_PLUGIN_ROOT}/scripts/check-scenarios.mjs" {N} <base>
 ```
 
+Codex에서는 `${CLAUDE_PLUGIN_ROOT}`가 풀리지 않는다. 하네스 루트는 이 `SKILL.md`에서 두 단계 위 폴더다(`…/skills/tdd-red/SKILL.md` → `…`).
+
 이 스크립트가 시나리오 문서의 체크박스 문장과 이 브랜치가 더한 `it(...)`·`test(...)` 이름(JUnit은 테스트 메서드의 `@DisplayName`)을 다중집합으로 비교한다. 불일치가 있으면 종료 코드 1과 함께 어느 문장이 어디에만 있는지 출력한다.
 
 `<base>`는 이 브랜치를 딴 브랜치다. 보통 `main`이고, 선행 이슈 브랜치 위에서 시작했으면 그 브랜치다. `main`으로 고정하면 선행 이슈가 더한 테스트까지 세어 불일치가 난다.

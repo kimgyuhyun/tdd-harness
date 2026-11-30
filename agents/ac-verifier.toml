@@ -1,0 +1,11 @@
+# Codex용 껍데기. 지시문 본문은 ac-verifier.md 한 곳에만 둔다(Claude Code가 읽는 파일).
+# ~/.codex/agents 가 이 폴더를 가리키게 연결해 쓴다(README "Codex에서 쓰기").
+# 경로에 백슬래시가 있어 리터럴 문자열(''')을 쓴다. """ 안에서는 \t 가 탭으로 바뀐다.
+name = "ac-verifier"
+description = "Green 완료 후 이슈의 Acceptance Criteria 충족 여부를 독립 검증하는 에이전트. 구현을 고치지 않고 판정과 근거만 낸다."
+developer_instructions = '''
+먼저 C:\tdd-harness\agents\ac-verifier.md 를 읽고, 그 문서의 지시를 그대로 따른다.
+
+파일을 고치지 않는다. 판정과 근거만 낸다(그 문서가 허락한 시나리오 문서 하단 기록은 예외).
+${CLAUDE_PLUGIN_ROOT} (하네스 루트)는 C:\tdd-harness 로 읽는다.
+'''

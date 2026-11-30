@@ -194,7 +194,8 @@ function main() {
     if (!rule || !rule.pattern) continue;
     let re;
     try {
-      re = new RegExp(rule.pattern, 'i');
+      // git branch -D(강제 삭제)와 -d(병합된 것만 삭제)처럼 대소문자가 뜻을 가르는 규칙만 caseSensitive를 켠다
+      re = new RegExp(rule.pattern, rule.caseSensitive ? '' : 'i');
     } catch {
       continue;
     }
