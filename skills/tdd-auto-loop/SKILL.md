@@ -1,6 +1,6 @@
 ---
 name: tdd-auto-loop
-description: 이슈를 사람에게 묻지 않고 순서대로 계속 만드는 자율 루프. 이슈 하나는 한 agent가 시나리오부터 보안 점검까지 통째로 끝내고 PR은 새 agent가 올리며, 끝나면 다음 이슈로 바로 넘어간다. {buildOrder}에 적힌 순서대로 끝까지 간다. 막히면 사람에게 묻지 않고 이슈에 코멘트를 남기고 그 이슈만 건너뛴다. 사용자가 "/harness:tdd-auto-loop", "/harness:tdd-auto-loop 12", "쭉쭉 진행", "계속 만들어", "알아서 완주해줘", "무인으로 진행"이라고 할 때 사용한다. 번호를 주면 그 이슈부터, 안 주면 {buildOrder}의 다음 미완료 이슈부터 시작한다.
+description: 이슈를 사람에게 묻지 않고 순서대로 계속 만드는 자율 루프. 이슈 하나는 한 agent가 시나리오부터 보안 점검까지 통째로 끝내고 PR은 새 agent가 올리며, 끝나면 다음 이슈로 바로 넘어간다. {buildOrder}에 적힌 순서대로 끝까지 간다. {buildOrder}의 루프 열이 `승인`인 이슈는 만들지 않고 사람 차례(/harness:tdd-loop)로 넘긴다. 막히면 사람에게 묻지 않고 이슈에 코멘트를 남기고 그 이슈만 건너뛴다. 사용자가 "/harness:tdd-auto-loop", "/harness:tdd-auto-loop 12", "쭉쭉 진행", "계속 만들어", "알아서 완주해줘", "무인으로 진행"이라고 할 때 사용한다. 번호를 주면 그 이슈부터, 안 주면 {buildOrder}의 다음 미완료 이슈부터 시작한다.
 disable-model-invocation: true
 ---
 
@@ -118,6 +118,7 @@ agent는 턴마다 그때까지 쌓인 대화 전체를 다시 읽는다. 그래
 시작 전 한 번: 워킹트리 확인 → main 최신화  (아래 "루프를 시작하기 전에")
 반복 {
   1. {buildOrder} 에서 다음 이슈를 고르고, 선행 이슈를 보고 base를 정한다
+     루프 열이 `승인`이면 만들지 않고 사람 차례로 넘긴다  (아래 "루프 열")
   2. precheck 를 돌린다  (아래 "0 · precheck")
   3. 만드는 agent 하나 띄운다  (1~6단계를 통째로)
   4. JSON 받아 OK / SKIP 판정 (대조 스크립트를 직접 돌린다)
@@ -146,6 +147,22 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/check-scenarios.mjs" {N} {base}...{branch}
 
 단, **선행 이슈가 SKIP된 이슈는 함께 건너뛴다.** 결과물이 없으니 어차피 막힌다.
 
+### 루프 열 — `승인` 이슈는 사람 차례로 넘긴다
+
+`{buildOrder}` 표에 `루프` 열이 있으면 이슈마다 읽는다.
+
+| 값 | 메인이 하는 일 |
+| --- | --- |
+| `자율` 또는 빈칸 | 지금처럼 만든다 |
+| `승인` | 만드는 agent를 띄우지 않는다. `manual_loop`로 기록하고 다음 이슈로 간다. 실패가 아니므로 이슈에 코멘트를 달지 않는다 |
+| `완료` | 이미 머지된 이슈다. 건너뛴다 |
+
+`루프` 열이 없는 `{buildOrder}`는 전부 `자율`로 본다(예전과 같다). 번호를 주고 시작했는데 그 이슈가 `승인`이어도 같다 — 만들지 않고 `/harness:tdd-loop {N}`으로 하라고 알린다.
+
+`승인`은 틀리면 데이터가 어긋나는 규칙을 처음 만드는 이슈처럼, 사람이 시나리오와 방어 전 수치를 직접 보고 승인해야 하는 이슈다. 자율 루프가 게이트를 대신 통과시키면 그 확인이 사라진다. 그렇다고 `승인` 이슈 때문에 루프 전체를 세우지 않는다 — 그 이슈에 기대지 않는 `자율` 이슈는 계속 만든다.
+
+`manual_loop`로 넘긴 이슈를 선행으로 둔 이슈는 `blocked_by_manual`로 건너뛴다. 선행이 아직 없으니 어차피 막힌다. 사람이 `/harness:tdd-loop`로 그 이슈를 끝내고 루프를 다시 부르면 이어진다.
+
 ### 선행 이슈가 열려 있으면 — 이번 루프의 OK면 그 브랜치 위에서 시작한다
 
 루프는 PR을 만들 뿐 머지하지 않는다. 그래서 이번 루프에서 OK로 끝낸 선행 이슈도 **열린 채로** 남는다. "선행이 닫혀 있어야 시작한다"로 두면 선행이 있는 이슈는 한 번의 실행 안에서 전부 막힌다.
@@ -157,6 +174,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/check-scenarios.mjs" {N} {base}...{branch}
 | 없거나 전부 닫혔다 | `main` |
 | 열린 것이 전부 이번 루프의 OK이고, 한 줄로 쌓여 있다 | 맨 위 선행의 `branch` (JSON) |
 | 열린 것 중 이번 루프에서 SKIP된 것이 있다 | 띄우지 않는다 — `blocked_by_skipped` |
+| 열린 것 중 `승인`이라 사람 차례로 넘긴 것이 있다 | 띄우지 않는다 — `blocked_by_manual` |
 | 그 밖에 열려 있다 | 띄우지 않는다 — `blocked_by_open_issue` |
 
 "한 줄로 쌓여 있다"는 맨 위 브랜치가 나머지 선행 브랜치를 전부 품고 있다는 뜻이다 (`git merge-base --is-ancestor <선행 브랜치> <맨 위 브랜치>`). 서로 갈라진 브랜치를 합치는 건 사람 몫이다.
@@ -519,6 +537,8 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 [#5]  SKIP ac_gap — 자동 메우기 뒤에도 AC 3이 ⚠️ 부분 충족
 [#6]  OK   시나리오 19 · 테스트 +19 · PR #43
 [#7]  OK   시나리오 21 (갭 자동 메우기 +2) · 테스트 +21 · PR #44
+[#8]  사람 차례 manual_loop — /harness:tdd-loop 8
+[#9]  사람 차례 blocked_by_manual — 선행 #8
 ```
 
 ---
@@ -535,6 +555,8 @@ gh issue comment {N} --body-file {리포트파일}
 
 선행이 SKIP된 이슈는 함께 건너뛰고 `blocked_by_skipped`로 기록한다.
 
+`manual_loop`·`blocked_by_manual`은 SKIP이 아니라 **사람 차례**다. 이슈에 코멘트를 달지 않고, 루프 리포트의 "사람 차례"에만 모은다.
+
 ---
 
 ## SKIP 사유 목록
@@ -546,6 +568,8 @@ gh issue comment {N} --body-file {리포트파일}
 | `dirty_worktree`        | 커밋되지 않은 변경이 있다                  |
 | `blocked_by_open_issue` | 선행 이슈가 열려 있고, 이번 루프의 OK 위에 쌓을 수도 없다 |
 | `blocked_by_skipped`    | 선행 이슈가 이번 루프에서 SKIP됐다         |
+| `manual_loop`           | (사람 차례) `{buildOrder}`의 루프 열이 `승인`이다 |
+| `blocked_by_manual`     | (사람 차례) 선행 이슈가 `manual_loop`다    |
 | `branch_exists`         | 재시도가 아닌데 대상 브랜치가 이미 있다    |
 | `docker_off`            | 컨테이너 런타임이 꺼져 있다                |
 | `gh_unauthenticated`    | `gh` 로그인이 안 되어 있다                 |
@@ -581,10 +605,11 @@ gh issue comment {N} --body-file {리포트파일}
 {buildOrder}를 다 돌면 한 번 출력한다.
 
 ```
-이슈 19개 — 완료 16 · SKIP 3
+이슈 21개 — 완료 16 · SKIP 3 · 사람 차례 2
 
   ✅ #3 #4 #5 #6 #7 #8 #27 #9 #10 #39 #28 #29 #30 #11 #12 #13
   ⏭️  #14 ac_gap · #15 adr_todo · #16 blocked_by_skipped
+  🙋 사람 차례 — /harness:tdd-loop 17 (승인) · #18은 #17 다음
 
   ⚠️ 사람이 봐야 할 결정 2건
      ADR-JOB-2  공고 version 이력을 스냅샷으로 둘지 diff로 둘지
