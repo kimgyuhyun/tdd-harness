@@ -105,7 +105,15 @@ claude plugin install harness@tdd-harness
    플러그인 매니페스트에 훅을 넣지 않은 이유: Codex 26.11 데스크톱 앱은 플러그인에 든 훅을 끄고 있다(로그의 `feature.plugin_hooks=false`). 사용자 훅(`feature.hooks`)은 켜져 있다. 셸 명령은 코드 모드에서 `pwsh -Command`로 돌지만 훅에는 `tool_name: "Bash"`, `tool_input.command`(안쪽 명령 문자열)로 들어와서, `block-commands.mjs`가 그대로 막는다(2026-11-30 확인). `.claude/harness.json`이 없는 프로젝트에서는 조용히 통과하므로 전역 훅이어도 다른 프로젝트에 영향이 없다.
 
 - 에이전트 TOML은 하네스가 `C:\tdd-harness`에 있다고 가정한다. 다른 곳에 클론했으면 두 TOML의 경로를 고친다.
-- Codex는 설치할 때 플러그인을 캐시에 복사한다. 이 저장소를 고친 뒤에는 `codex plugin marketplace upgrade tdd-harness` 후 앱에서 다시 설치해야 반영된다.
+- Codex는 설치할 때 플러그인을 캐시(`~/.codex/plugins/cache/tdd-harness/harness/{버전}`)에 복사한다. 복사본이면 이 저장소를 고칠 때마다 다시 설치해야 반영된다. 그래서 설치한 뒤 캐시 폴더를 이 저장소로 가는 정션으로 바꿔 Claude Code(`~/.claude/skills/harness` 정션)와 똑같이 저장 즉시 반영되게 한다.
+
+   ```powershell
+   $c = "$env:USERPROFILE\.codex\plugins\cache\tdd-harness\harness\0.1.0"
+   Move-Item $c "$env:USERPROFILE\.codex\plugins\harness-0.1.0-backup"
+   New-Item -ItemType Junction -Path $c -Target C:\tdd-harness
+   ```
+
+   **Codex에서 플러그인을 제거·재설치·업그레이드하기 전에 정션부터 지운다** — `(Get-Item $c).Delete()`는 정션만 지우고 이 저장소는 건드리지 않는다. 그대로 두면 Codex가 캐시를 지우면서 정션 너머의 이 저장소 파일까지 지울 수 있다. 재설치한 뒤 정션을 다시 만든다. `plugin.json`의 버전을 올리면 캐시 폴더 이름이 바뀌므로 그때도 다시 만든다.
 - 루프 스킬(`tdd-loop`·`tdd-auto-loop`)에는 "Codex에서 돌릴 때" 절이 있다. Claude 전용 표현(Agent 도구, `SendMessage`, `${CLAUDE_PLUGIN_ROOT}`)을 Codex에서 어떻게 읽는지 적었다.
 
 ---
