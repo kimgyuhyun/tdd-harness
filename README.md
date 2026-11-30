@@ -70,18 +70,22 @@ claude plugin install harness@tdd-harness
 
 | 무엇 | Claude Code | Codex |
 | --- | --- | --- |
-| 플러그인 매니페스트 | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` |
-| 마켓플레이스 | `.claude-plugin/marketplace.json` | `.agents/plugins/marketplace.json` |
+| 스킬 | `~/.claude/skills/harness` 정션 → 이 저장소 | `~/.agents/skills/{스킬}` 정션 10개 → `skills/{스킬}` (아래 2) |
 | 훅 배선 | `hooks/hooks.json` (`${CLAUDE_PLUGIN_ROOT}`) | 사용자 훅 `~/.codex/hooks.json` (아래 4) |
 | 에이전트 | `agents/*.md` (본문) | `agents/*.toml` (md를 읽으라는 껍데기) |
 
-1. 마켓플레이스를 등록한다.
+**Codex에는 플러그인으로 설치하지 않는다.** Codex는 설치할 때 플러그인을 캐시에 복사해서, 이 저장소를 고쳐도 다시 설치하기 전까지 옛 내용으로 돈다. 캐시를 정션으로 바꾸면 반영은 되지만, 플러그인을 지우거나 다시 설치할 때 Codex가 캐시를 지우면서 정션 너머의 이 저장소까지 지울 수 있다. 그래서 Claude Code처럼 정션으로만 읽는다. 저장하면 바로 반영되고(새 대화부터), Codex가 이 저장소를 관리하지 않으니 지울 일도 없다. `.codex-plugin/`·`.agents/plugins/`는 플러그인으로 설치하고 싶은 사람을 위해 남겨 둔다.
+
+1. 예전에 플러그인으로 설치했으면 먼저 뺀다. 앱에서 제거하거나 `~/.codex/config.toml`에서 `[marketplaces.tdd-harness]`·`[plugins."harness@tdd-harness"]` 블록을 지운다. 캐시 폴더가 정션이면 그 전에 `(Get-Item <캐시 폴더>).Delete()`로 정션만 지운다.
+2. 스킬을 하나씩 연결한다(관리자 권한 불필요). Codex는 `~/.agents/skills/{이름}/SKILL.md` 모양만 읽어서 폴더 하나로 묶어 걸 수 없다.
 
    ```powershell
-   codex plugin marketplace add C:\tdd-harness
+   Get-ChildItem C:\tdd-harness\skills -Directory | ForEach-Object {
+     New-Item -ItemType Junction -Path "$HOME\.agents\skills\$($_.Name)" -Target $_.FullName
+   }
    ```
 
-2. Codex 앱의 플러그인 화면에서 `TDD Harness`의 `harness`를 설치한다. 공식 문서가 로컬 플러그인 설치·확인은 앱에서 하라고 한다.
+   Codex에서는 스킬 이름에 `harness:`가 붙지 않는다(`tdd-auto-loop`). 스킬 목록 크기 제한(`[skills] max_context_tokens`)에 걸려 목록에 안 보여도 이름으로 부르면 된다. 스킬을 새로 추가하면 이 명령을 다시 돌린다(이미 있는 이름은 오류로 건너뛴다).
 3. 에이전트 폴더를 연결한다(관리자 권한 불필요). `~/.codex/agents`가 이미 있으면 그 안에 TOML 두 개를 복사한다.
 
    ```powershell
@@ -105,15 +109,7 @@ claude plugin install harness@tdd-harness
    플러그인 매니페스트에 훅을 넣지 않은 이유: Codex 26.11 데스크톱 앱은 플러그인에 든 훅을 끄고 있다(로그의 `feature.plugin_hooks=false`). 사용자 훅(`feature.hooks`)은 켜져 있다. 셸 명령은 코드 모드에서 `pwsh -Command`로 돌지만 훅에는 `tool_name: "Bash"`, `tool_input.command`(안쪽 명령 문자열)로 들어와서, `block-commands.mjs`가 그대로 막는다(2026-11-30 확인). `.claude/harness.json`이 없는 프로젝트에서는 조용히 통과하므로 전역 훅이어도 다른 프로젝트에 영향이 없다.
 
 - 에이전트 TOML은 하네스가 `C:\tdd-harness`에 있다고 가정한다. 다른 곳에 클론했으면 두 TOML의 경로를 고친다.
-- Codex는 설치할 때 플러그인을 캐시(`~/.codex/plugins/cache/tdd-harness/harness/{버전}`)에 복사한다. 복사본이면 이 저장소를 고칠 때마다 다시 설치해야 반영된다. 그래서 설치한 뒤 캐시 폴더를 이 저장소로 가는 정션으로 바꿔 Claude Code(`~/.claude/skills/harness` 정션)와 똑같이 저장 즉시 반영되게 한다.
-
-   ```powershell
-   $c = "$env:USERPROFILE\.codex\plugins\cache\tdd-harness\harness\0.1.0"
-   Move-Item $c "$env:USERPROFILE\.codex\plugins\harness-0.1.0-backup"
-   New-Item -ItemType Junction -Path $c -Target C:\tdd-harness
-   ```
-
-   **Codex에서 플러그인을 제거·재설치·업그레이드하기 전에 정션부터 지운다** — `(Get-Item $c).Delete()`는 정션만 지우고 이 저장소는 건드리지 않는다. 그대로 두면 Codex가 캐시를 지우면서 정션 너머의 이 저장소 파일까지 지울 수 있다. 재설치한 뒤 정션을 다시 만든다. `plugin.json`의 버전을 올리면 캐시 폴더 이름이 바뀌므로 그때도 다시 만든다.
+- 스킬 안의 Codex 안내는 하네스 루트를 `C:\tdd-harness`로 둔다. 정션으로 읽는 `SKILL.md`에서 폴더를 거슬러 올라가면 `~/.agents`가 나와 틀린다. 다른 곳에 클론했으면 TOML과 함께 고친다.
 - 루프 스킬(`tdd-loop`·`tdd-auto-loop`)에는 "Codex에서 돌릴 때" 절이 있다. Claude 전용 표현(Agent 도구, `SendMessage`, `${CLAUDE_PLUGIN_ROOT}`)을 Codex에서 어떻게 읽는지 적었다.
 
 ---

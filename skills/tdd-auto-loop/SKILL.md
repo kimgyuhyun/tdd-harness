@@ -32,7 +32,7 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 | Agent 도구로 `subagent_type: "harness:issue-worker"`를 띄운다 | 커스텀 에이전트 `issue-worker`에게 맡긴다고 이름으로 요청한다 |
 | `harness:ac-verifier` | 커스텀 에이전트 `ac-verifier` |
 | `SendMessage`로 같은 agent에게 보낸다 | 같은 에이전트에 이어서 보낸다 |
-| `${CLAUDE_PLUGIN_ROOT}` (하네스 루트) | 이 `SKILL.md`에서 두 단계 위 폴더(`…/skills/tdd-auto-loop/SKILL.md` → `…`) |
+| `${CLAUDE_PLUGIN_ROOT}` (하네스 루트) | `C:\tdd-harness` (에이전트 TOML과 같은 가정). 스킬을 `~/.agents/skills`의 정션으로 읽으므로 이 `SKILL.md`에서 폴더를 거슬러 올라가 구하지 않는다 |
 | `/harness:{스킬}` | 그 스킬을 이름으로 부른다 |
 
 `issue-worker`·`ac-verifier` 에이전트가 없으면(하네스 README "Codex에서 쓰기"의 연결을 안 한 경우) 루프를 시작하지 않고 연결부터 하자고 안내한다. 자율 루프는 이슈마다 맥락을 새로 시작하는 것이 전제라, 한 대화에서 이슈를 이어 만들면 앞 이슈의 맥락이 뒤 이슈 판단에 섞인다.
