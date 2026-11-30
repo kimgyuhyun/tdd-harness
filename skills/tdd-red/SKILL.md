@@ -168,7 +168,7 @@ class VerifyCode {
 node "${CLAUDE_PLUGIN_ROOT}/scripts/check-scenarios.mjs" {N} <base>
 ```
 
-Codex에서는 `${CLAUDE_PLUGIN_ROOT}`가 풀리지 않는다. 하네스 루트는 이 `SKILL.md`에서 두 단계 위 폴더다(`…/skills/tdd-red/SKILL.md` → `…`).
+Codex에서는 `${CLAUDE_PLUGIN_ROOT}`가 풀리지 않는다. 하네스 루트는 `C:\tdd-harness`다(에이전트 TOML과 같은 가정). 스킬을 `~/.agents/skills`의 정션으로 읽으므로 이 `SKILL.md`에서 폴더를 거슬러 올라가 구하지 않는다.
 
 이 스크립트가 시나리오 문서의 체크박스 문장과 이 브랜치가 더한 `it(...)`·`test(...)` 이름(JUnit은 테스트 메서드의 `@DisplayName`)을 다중집합으로 비교한다. 불일치가 있으면 종료 코드 1과 함께 어느 문장이 어디에만 있는지 출력한다.
 
