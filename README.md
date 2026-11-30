@@ -72,7 +72,7 @@ claude plugin install harness@tdd-harness
 | --- | --- | --- |
 | 플러그인 매니페스트 | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` |
 | 마켓플레이스 | `.claude-plugin/marketplace.json` | `.agents/plugins/marketplace.json` |
-| 훅 배선 | `hooks/hooks.json` (`${CLAUDE_PLUGIN_ROOT}`) | `.codex-plugin/plugin.json`의 `hooks` (`${PLUGIN_ROOT}`) |
+| 훅 배선 | `hooks/hooks.json` (`${CLAUDE_PLUGIN_ROOT}`) | 사용자 훅 `~/.codex/hooks.json` (아래 4) |
 | 에이전트 | `agents/*.md` (본문) | `agents/*.toml` (md를 읽으라는 껍데기) |
 
 1. 마켓플레이스를 등록한다.
@@ -81,12 +81,28 @@ claude plugin install harness@tdd-harness
    codex plugin marketplace add C:\tdd-harness
    ```
 
-2. Codex 앱의 플러그인 화면에서 `TDD Harness`의 `harness`를 설치한다. 공식 문서가 로컬 플러그인 설치·확인은 앱에서 하라고 한다. 플러그인 훅은 설치 뒤 앱에서 검토·신뢰해야 돈다.
+2. Codex 앱의 플러그인 화면에서 `TDD Harness`의 `harness`를 설치한다. 공식 문서가 로컬 플러그인 설치·확인은 앱에서 하라고 한다.
 3. 에이전트 폴더를 연결한다(관리자 권한 불필요). `~/.codex/agents`가 이미 있으면 그 안에 TOML 두 개를 복사한다.
 
    ```powershell
    New-Item -ItemType Junction -Path $HOME\.codex\agents -Target C:\tdd-harness\agents
    ```
+
+4. 금지 명령 훅을 사용자 훅으로 건다. `~/.codex/hooks.json`:
+
+   ```json
+   {
+     "hooks": {
+       "PreToolUse": [
+         { "matcher": "Bash", "hooks": [{ "type": "command", "command": "node \"C:/tdd-harness/hooks/block-commands.mjs\"" }] }
+       ]
+     }
+   }
+   ```
+
+   그다음 Codex 앱을 다시 열고 **설정 → Hooks**에서 이 훅을 신뢰한다. 새로 생기거나 바뀐 훅은 신뢰할 때까지 건너뛴다. 확인은 **새 대화**에서 한다(이어 쓰는 대화에는 반영되지 않았다).
+
+   플러그인 매니페스트에 훅을 넣지 않은 이유: Codex 26.11 데스크톱 앱은 플러그인에 든 훅을 끄고 있다(로그의 `feature.plugin_hooks=false`). 사용자 훅(`feature.hooks`)은 켜져 있다. 셸 명령은 코드 모드에서 `pwsh -Command`로 돌지만 훅에는 `tool_name: "Bash"`, `tool_input.command`(안쪽 명령 문자열)로 들어와서, `block-commands.mjs`가 그대로 막는다(2026-11-30 확인). `.claude/harness.json`이 없는 프로젝트에서는 조용히 통과하므로 전역 훅이어도 다른 프로젝트에 영향이 없다.
 
 - 에이전트 TOML은 하네스가 `C:\tdd-harness`에 있다고 가정한다. 다른 곳에 클론했으면 두 TOML의 경로를 고친다.
 - Codex는 설치할 때 플러그인을 캐시에 복사한다. 이 저장소를 고친 뒤에는 `codex plugin marketplace upgrade tdd-harness` 후 앱에서 다시 설치해야 반영된다.
