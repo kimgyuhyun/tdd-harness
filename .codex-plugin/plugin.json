@@ -4,21 +4,6 @@
   "description": "이슈 하나를 시나리오·Red·Green·AC검증·Refactor·보안점검·PR로 끝내는 TDD 하네스",
   "author": { "name": "kimgyuhyun" },
   "skills": "./skills/",
-  "hooks": {
-    "hooks": {
-      "PreToolUse": [
-        {
-          "matcher": "Bash",
-          "hooks": [
-            {
-              "type": "command",
-              "command": "node \"${PLUGIN_ROOT}/hooks/block-commands.mjs\""
-            }
-          ]
-        }
-      ]
-    }
-  },
   "interface": {
     "displayName": "TDD Harness",
     "shortDescription": "이슈 하나를 TDD 사이클로 끝까지"
