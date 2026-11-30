@@ -266,8 +266,12 @@ Agent 도구의 `subagent_type`은 **범위 이름 `harness:issue-worker`**다. 
 
   1. {하네스 루트}/skills/test-scenarios/SKILL.md 를 수행한다
   2. {하네스 루트}/skills/tdd-red/SKILL.md        를 수행한다
+     Red에서 통과한 테스트는 그 SKILL.md 4단계대로 처리한다 — 기존 구현 선언에 있으면 통과를 허용하고,
+     없으면 딱 한 번 고쳐서 좋은 실패를 확인한다. 고쳐도 통과하면 red_has_passing_test로 SKIP한다
   3. {하네스 루트}/skills/tdd-green/SKILL.md      를 수행한다
   4. Agent 도구로 subagent_type "harness:ac-verifier" 를 띄워 AC 충족을 독립 검증받는다.
+     문서의 ## Red 기록 에 "기존 구현으로 통과"나 "Red에서 고친 테스트"가 있으면, 그 테스트의 단언이
+     실제로 AC를 검사하는지 특히 보라고 프롬프트에 적는다.
      검증자가 원문을 {scenariosDir}/issue-{N}.md 의 ## AC 검증 절에 직접 붙이고 요약만 돌려준다 — 옮겨 쓰지 마라.
      이견이 있으면 그 아래 ### 구현자 이견 에만 쓴다. 검증자의 표를 고치지 마라
      변이 검사는 잔액·돈·동시 요청·중복 처리처럼 틀리면 데이터가 어긋나는 AC만 번호로 지정해 맡긴다. 없으면 "변이 검사 없음"이라고 적는다.
@@ -337,6 +341,7 @@ PR에 필요한 것은 저장소에 다 있다 — git log {base}..{branch} 의 
 {scenariosDir}/issue-{N}.md 의 시나리오·## AC 검증·## 보안 점검 절. 소스 코드 본문은 읽지 마라.
 시나리오 문서에 ### 검증 후 추가 (자동 메우기) 가 있으면, PR 본문 "리뷰어가 봐줬으면 하는 것"에
 "자동으로 메운 갭" 소제목을 두고 그 시나리오 줄과 "바로 통과" 표시를 그대로 옮긴다. 사람이 머지 전에 볼 곳이 여기다.
+## Red 기록 에 "기존 구현으로 통과"나 "Red에서 고친 테스트"가 있으면 같은 곳에 "Red 예외" 소제목을 두고 그 줄을 그대로 옮긴다.
 코드를 고치지 마라. 검증이나 E2E가 실패하면 고치지 말고 SKIP한다.
 
 {자율 모드 블록}
@@ -376,13 +381,19 @@ docker info > /dev/null 2>&1
 | ----- | ----------------------------------------- | ---------------------- |
 | 1 → 2 | 시나리오가 AC를 전부 덮었는가             | `ac_not_covered`       |
 | 2 → 3 | `check-scenarios.mjs`가 0으로 끝나는가    | 1이면 `collect_mismatch`, 2면 `scenario_check_error` |
-| 2 → 3 | **Red에서 통과한 테스트가 0개인가**       | `red_has_passing_test` |
+| 2 → 3 | **기존 구현 선언 밖에서, 1회 수정 뒤에도 Red에서 통과한 테스트가 0개인가** | `red_has_passing_test` |
 | 4     | 1회 자동 메우기 뒤에 AC가 전부 ✅인가 (⚠️ 부분 충족도 갭이다) | `ac_gap`               |
 | 5     | 롤백 후에도 테스트가 깨져 있는가          | `refactor_broke_tests` |
 | 6     | `blocking` 항목이 있는가                  | `security_blocking`    |
 | 7 (PR agent) | commitlint · E2E · push            | 각각 `*_failed`        |
 
-Red 조건이 가장 중요하다. **구현이 없는데 통과했다는 건 그 테스트가 가짜라는 뜻이다.** 통과한 테스트가 있으면 그걸 고쳐서 실패시키는 게 아니라 SKIP한다.
+Red 조건이 가장 중요하다. **구현이 없는데 통과했다는 건 그 테스트가 가짜라는 뜻이다.** 다만 예외가 둘 있고, 둘 다 묶어 둔다.
+
+- **기존 구현으로 이미 동작하는 시나리오.** 선행 이슈가 만든 동작을 다시 검사하는 테스트는 통과가 정상이다. 시나리오 단계에서 **결과를 보기 전에** `## 기존 구현으로 이미 동작하는 시나리오` 절에 `파일:줄`과 함께 선언한 것만 인정한다. 통과한 뒤에 선언하는 것은 인정하지 않는다
+- **고장난 테스트는 딱 한 번 고친다.** 준비 순서·단언·`await` 누락처럼 테스트 쪽 실수면, 테스트와 stub만 고쳐 좋은 실패를 확인한다. 고치는 방향이 "실패시키기"라 통과 조작이 아니다. 그래도 통과하면 SKIP한다
+- 둘 다 `## Red 기록`과 PR 본문에 남고, 검증자가 그 테스트의 단언을 집중해서 본다
+
+이렇게 바꾼 근거: live-streaming-project #65가 Red에서 2개 통과로 SKIP됐다. 하나는 선행 #63이 이미 구현한 동작이었고, 하나는 이전 값을 준비하기 전에 호출한 테스트였다. 시나리오 5/5, AC 5/5였는데 PR이 안 나와 루프가 멈췄다.
 
 **AC 갭은 딱 한 번, 검증자가 준 시나리오로만 메운다**(agent 프롬프트 4-1). 원래는 자동으로 메우지 않았다. "테스트를 더 쓰라"고 시키면 통과할 때까지 쓰게 되고, 그건 AC 충족이 아니라 통과 조작이기 때문이다. 그 걱정은 그대로 유효해서, 메우기를 아래처럼 묶는다.
 
@@ -468,6 +479,8 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
   "tests_total": 94,
   "tests_failed": 0,
   "red_tests_passed": 0,
+  "red_existing_passed": 0,
+  "red_fixed": [],
   "coverage_pct": 75.4,
   "typecheck_errors": 0,
   "blocking": [],
@@ -483,7 +496,7 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 
 `ac_passed`는 **✅만 셌을 때 전부인지**다. `ac_partial`은 **⚠️ 부분 충족의 개수**다. 둘을 나눠 두는 이유가 있다. 실제로 AC 하나가 ⚠️인 채로 `ac_passed: true`가 나와 그대로 머지된 적이 있다. 판정에 ⚠️를 담을 칸이 없으면 agent는 그걸 ✅ 쪽으로 반올림한다.
 
-`ac_*`는 **4-1 자동 메우기를 했으면 재검증 결과**다. `gap_filled`는 4-1에서 붙인 시나리오 줄(글자 그대로)의 목록이고, 메우지 않았으면 빈 배열이다. 메운 시나리오도 `scenario_count`·`tests_added`에 들어간다. `red_tests_passed`는 2단계 Red만 센다 — 4-1에서 바로 통과한 테스트는 구현이 이미 있어서이므로 세지 않는다.
+`ac_*`는 **4-1 자동 메우기를 했으면 재검증 결과**다. `gap_filled`는 4-1에서 붙인 시나리오 줄(글자 그대로)의 목록이고, 메우지 않았으면 빈 배열이다. 메운 시나리오도 `scenario_count`·`tests_added`에 들어간다. `red_tests_passed`는 2단계 Red만 센다 — 4-1에서 바로 통과한 테스트는 구현이 이미 있어서이므로 세지 않는다. 기존 구현 선언에 있는 테스트도 세지 않고 `red_existing_passed`에 센다. 1회 수정으로 좋은 실패가 된 테스트도 세지 않고 이름을 `red_fixed`에 담는다. 즉 `red_tests_passed`는 **선언 밖에서 수정 뒤에도 통과한 테스트 수**다.
 
 `tests_total`은 **저장소 전체 스위트**, `tests_added`는 **이번 이슈가 더한 개수**다. `scenario_count`와 대조하는 건 `tests_added`다. 둘을 구분하지 않으면 멀쩡한 결과를 `collect_mismatch`로 잘못 SKIP한다.
 
@@ -574,7 +587,7 @@ gh issue comment {N} --body-file {리포트파일}
 | `docker_off`            | 컨테이너 런타임이 꺼져 있다                |
 | `gh_unauthenticated`    | `gh` 로그인이 안 되어 있다                 |
 | `ac_not_covered`        | 시나리오가 AC를 다 덮지 못한다             |
-| `red_has_passing_test`  | 구현이 없는데 통과한 테스트가 있다 (가짜)  |
+| `red_has_passing_test`  | 기존 구현 선언 밖의 테스트가 1회 수정 뒤에도 통과한다 (가짜)  |
 | `collect_mismatch`      | `check-scenarios.mjs`가 불일치를 냈다      |
 | `scenario_check_error`  | `check-scenarios.mjs`가 대조를 못 했다 (문서·설정·git 오류, 종료 코드 2) |
 | `green_failed`          | tdd-green의 재시도 한도까지 갔는데 통과하지 못했다 |
