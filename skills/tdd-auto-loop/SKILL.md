@@ -383,6 +383,7 @@ docker info > /dev/null 2>&1
 | 2 → 3 | `check-scenarios.mjs`가 0으로 끝나는가    | 1이면 `collect_mismatch`, 2면 `scenario_check_error` |
 | 2 → 3 | **기존 구현 선언 밖에서, 1회 수정 뒤에도 Red에서 통과한 테스트가 0개인가** | `red_has_passing_test` |
 | 4     | 1회 자동 메우기 뒤에 AC가 전부 ✅인가 (⚠️ 부분 충족도 갭이다) | `ac_gap`               |
+| 3     | 측정 기록 AC의 측정이 시나리오 문서 예산의 1.5배를 넘었는가 | `measure_over_budget` |
 | 5     | 롤백 후에도 테스트가 깨져 있는가          | `refactor_broke_tests` |
 | 6     | `blocking` 항목이 있는가                  | `security_blocking`    |
 | 7 (PR agent) | commitlint · E2E · push            | 각각 `*_failed`        |
@@ -604,6 +605,7 @@ gh issue comment {N} --body-file {리포트파일}
 | `schema_violation`      | agent가 스키마를 어겼다 (복구 요청 후에도) |
 | `agent_died_2x`         | agent가 두 번 죽었다. 재시도 금지, 사람에게 |
 | `over_time_budget`      | 이슈 하나에 90분을 넘겼다                   |
+| `measure_over_budget`   | 측정 실제 소요가 시나리오 문서에 적은 예산의 1.5배를 넘었다 (남은 회차는 돌지 않는다) |
 
 ---
 
