@@ -107,6 +107,8 @@ closes #1
 
 **확인 방법이 `PR 본문`인 AC를 옮긴다.** `{scenariosDir}/issue-{N}.md`의 AC 대조표에서 확인 방법이 `PR 본문`인 AC는 근거 칸이 가리키는 절(예: 방어 전·후 수치 표)을 "확인한 것" 아래에 그대로 옮긴다. 검증자는 그 절이 있는지만 보고 통과시켰으므로, 여기서 옮기지 않으면 AC가 끝내 채워지지 않는다. 측정 기록·수동 확인 AC는 절 이름과 핵심 수치만 한 줄로 적는다.
 
+**리뷰 결함 처리를 옮긴다.** `{scenariosDir}/issue-{N}.md`의 `## 코드 리뷰` 아래 `### 결함 처리`가 있으면 "리뷰어가 봐줬으면 하는 것"에 그 줄을 그대로 옮긴다. 결함을 고쳤는지, 결함이 아니라고 봤는지는 머지 전에 사람이 볼 곳이다.
+
 **"확인한 것"에 거짓을 쓰지 않는다.** 아직 안 돌린 것은 체크하지 않는다. 4번에서 실제로 돌린 결과로 채운다.
 
 ### 2. 초안을 보여주고 승인받는다
@@ -231,7 +233,7 @@ gh pr edit <번호> --add-label "<이슈의 담당 라벨>" --add-label "<이슈
 이 하네스의 TDD 이슈 사이클 **7번**이다.
 
 ```
-1 /harness:test-scenarios → 2 /harness:tdd-red → 3 /harness:tdd-green → 4 @harness:ac-verifier
+1 /harness:test-scenarios → 2 /harness:tdd-red → 3 /harness:tdd-green → 4 @harness:ac-verifier·@harness:code-reviewer
 → 5 /harness:tdd-refactor → 6 /harness:security-review → 7 /harness:create-pr → merge commit(--no-ff) → 이슈 클로즈
 ```
 

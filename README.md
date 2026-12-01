@@ -22,6 +22,7 @@
 | 그 외                       | 하는 일                                                  |
 | --------------------------- | -------------------------------------------------------- |
 | `harness:ac-verifier` 에이전트 | Green 뒤에 AC 충족을 독립 검증한다. 구현자가 아닌 다른 눈 |
+| `harness:code-reviewer` 에이전트 | AC 검증 뒤에 운영 코드 변경을 독립 리뷰한다. 🔴 결함은 시나리오로 Red→Green, 🟡 구조는 Refactor 후보 |
 | `harness:issue-worker` 에이전트 | 두 루프의 작업 agent. 도구를 꼭 필요한 것만 받아 매 턴 기본 컨텍스트가 작다. 스킬은 `SKILL.md`를 경로로 읽는다 |
 | `hooks/block-commands.mjs`  | `blockedCommands`에 적힌 명령을 PreToolUse에서 막는다     |
 | `scripts/check-scenarios.mjs` | 시나리오 문장 ↔ 더한 테스트 이름을 기계로 대조한다       |
@@ -86,7 +87,7 @@ claude plugin install harness@tdd-harness
    ```
 
    Codex에서는 스킬 이름에 `harness:`가 붙지 않는다(`tdd-auto-loop`). 스킬 목록 크기 제한(`[skills] max_context_tokens`)에 걸려 목록에 안 보여도 이름으로 부르면 된다. 스킬을 새로 추가하면 이 명령을 다시 돌린다(이미 있는 이름은 오류로 건너뛴다).
-3. 에이전트 폴더를 연결한다(관리자 권한 불필요). `~/.codex/agents`가 이미 있으면 그 안에 TOML 두 개를 복사한다.
+3. 에이전트 폴더를 연결한다(관리자 권한 불필요). `~/.codex/agents`가 이미 있으면 그 안에 TOML 세 개를 복사한다.
 
    ```powershell
    New-Item -ItemType Junction -Path $HOME\.codex\agents -Target C:\tdd-harness\agents
@@ -108,7 +109,7 @@ claude plugin install harness@tdd-harness
 
    플러그인 매니페스트에 훅을 넣지 않은 이유: Codex 26.11 데스크톱 앱은 플러그인에 든 훅을 끄고 있다(로그의 `feature.plugin_hooks=false`). 사용자 훅(`feature.hooks`)은 켜져 있다. 셸 명령은 코드 모드에서 `pwsh -Command`로 돌지만 훅에는 `tool_name: "Bash"`, `tool_input.command`(안쪽 명령 문자열)로 들어와서, `block-commands.mjs`가 그대로 막는다(2026-11-30 확인). `.claude/harness.json`이 없는 프로젝트에서는 조용히 통과하므로 전역 훅이어도 다른 프로젝트에 영향이 없다.
 
-- 에이전트 TOML은 하네스가 `C:\tdd-harness`에 있다고 가정한다. 다른 곳에 클론했으면 두 TOML의 경로를 고친다.
+- 에이전트 TOML은 하네스가 `C:\tdd-harness`에 있다고 가정한다. 다른 곳에 클론했으면 세 TOML의 경로를 고친다.
 - 스킬 안의 Codex 안내는 하네스 루트를 `C:\tdd-harness`로 둔다. 정션으로 읽는 `SKILL.md`에서 폴더를 거슬러 올라가면 `~/.agents`가 나와 틀린다. 다른 곳에 클론했으면 TOML과 함께 고친다.
 - 루프 스킬(`tdd-loop`·`tdd-auto-loop`)에는 "Codex에서 돌릴 때" 절이 있다. Claude 전용 표현(Agent 도구, `SendMessage`, `${CLAUDE_PLUGIN_ROOT}`)을 Codex에서 어떻게 읽는지 적었다.
 
