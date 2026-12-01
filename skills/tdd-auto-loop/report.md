@@ -1,0 +1,128 @@
+# 자율 루프 — 반환 JSON·사유 코드·리포트
+
+`SKILL.md`에서 뺀 절이다. 판정 기준은 `SKILL.md`의 "메인의 SKIP 판정"에 있다.
+
+## 반환 JSON
+
+```json
+{
+  "issue": 4,
+  "status": "OK",
+  "reason": null,
+  "stopped_at": null,
+  "domain": "auth-member",
+  "branch": "feat/auth-member/issue-4",
+  "commit": "2630bb5",
+  "pr_url": "https://github.com/<owner>/<repo>/pull/41",
+  "scenario_count": 25,
+  "ac_total": 4,
+  "ac_passed": true,
+  "ac_partial": 0,
+  "ac_gaps": [],
+  "gap_filled": [],
+  "review_defects": 0,
+  "review_fixed": [],
+  "tests_added": 25,
+  "tests_total": 94,
+  "tests_failed": 0,
+  "red_tests_passed": 0,
+  "red_existing_passed": 0,
+  "red_fixed": [],
+  "coverage_pct": 75.4,
+  "typecheck_errors": 0,
+  "blocking": [],
+  "recommended": [],
+  "needs_decision": null,
+  "e2e": "skipped_not_configured"
+}
+```
+
+`status`는 `OK` 또는 `SKIP`. SKIP이면 `stopped_at`에 어느 단계였는지, `reason`에 사유 코드를 넣는다.
+
+만드는 agent는 `pr_url`·`e2e`를 `null`로 낸다. 메인이 PR agent의 JSON으로 채운다(`commit`도 PR agent 값으로 덮는다).
+
+`ac_passed`는 **✅만 셌을 때 전부인지**다. `ac_partial`은 **⚠️ 부분 충족의 개수**다. 둘을 나눠 두는 이유가 있다. 실제로 AC 하나가 ⚠️인 채로 `ac_passed: true`가 나와 그대로 머지된 적이 있다. 판정에 ⚠️를 담을 칸이 없으면 agent는 그걸 ✅ 쪽으로 반올림한다.
+
+`ac_*`는 **4-1 자동 메우기를 했으면 재검증 결과**다. `gap_filled`는 4-1에서 붙인 시나리오 줄(글자 그대로)의 목록이고, 메우지 않았으면 빈 배열이다. 메운 시나리오도 `scenario_count`·`tests_added`에 들어간다. `red_tests_passed`는 2단계 Red만 센다 — 4-1에서 바로 통과한 테스트는 구현이 이미 있어서이므로 세지 않는다. 기존 구현 선언에 있는 테스트도 세지 않고 `red_existing_passed`에 센다. 1회 수정으로 좋은 실패가 된 테스트도 세지 않고 이름을 `red_fixed`에 담는다. 즉 `red_tests_passed`는 **선언 밖에서 수정 뒤에도 통과한 테스트 수**다.
+
+`review_defects`는 4-2 뒤에 **고치지 못하고 남은** 리뷰 🔴 수다(제안 줄이 없던 것). `review_fixed`는 4-2에서 붙인 시나리오 줄의 목록이다. 이 시나리오도 `scenario_count`·`tests_added`에 들어가고, 바로 통과한 것은 `red_tests_passed`에 세지 않는다.
+
+`tests_total`은 **저장소 전체 스위트**, `tests_added`는 **이번 이슈가 더한 개수**다. `scenario_count`와 대조하는 건 `tests_added`다. 둘을 구분하지 않으면 멀쩡한 결과를 `collect_mismatch`로 잘못 SKIP한다.
+
+`needs_decision`은 문서에 답이 없어 막혔을 때만 채운다. 루프 끝에 모아서 사용자에게 가져간다.
+
+```json
+"needs_decision": {
+  "id": "ADR-AUTH-2",
+  "question": "카카오 주소 응답을 분해해 저장할지 통으로 둘지",
+  "why": "관리자 화면이 시/도 → 시/군/구 필터를 요구한다"
+}
+```
+
+---
+
+## SKIP 사유 목록
+
+| 사유                    | 뜻                                         |
+| ----------------------- | ------------------------------------------ |
+| `no_ac`                 | 이슈에 AC가 없다                           |
+| `no_prereq_field`       | 이슈 본문에 `**선행**` 줄이 없다 (선행이 없으면 `없음`이라도 적는다) |
+| `dirty_worktree`        | 커밋되지 않은 변경이 있다                  |
+| `blocked_by_open_issue` | 선행 이슈가 열려 있고, 이번 루프의 OK 위에 쌓을 수도 없다 |
+| `blocked_by_skipped`    | 선행 이슈가 이번 루프에서 SKIP됐다         |
+| `manual_loop`           | (사람 차례) `{buildOrder}`의 루프 열이 `승인`이다 |
+| `blocked_by_manual`     | (사람 차례) 선행 이슈가 `manual_loop`다    |
+| `branch_exists`         | 재시도가 아닌데 대상 브랜치가 이미 있다    |
+| `docker_off`            | 컨테이너 런타임이 꺼져 있다                |
+| `gh_unauthenticated`    | `gh` 로그인이 안 되어 있다                 |
+| `ac_not_covered`        | 시나리오가 AC를 다 덮지 못한다             |
+| `red_has_passing_test`  | 기존 구현 선언 밖의 테스트가 1회 수정 뒤에도 통과한다 (가짜)  |
+| `collect_mismatch`      | `check-scenarios.mjs`가 불일치를 냈다      |
+| `scenario_check_error`  | `check-scenarios.mjs`가 대조를 못 했다 (문서·설정·git 오류, 종료 코드 2) |
+| `green_failed`          | tdd-green의 재시도 한도까지 갔는데 통과하지 못했다 |
+| `ac_gap`                | AC 충족이 확인되지 않았다 (❌ 또는 ⚠️ 부분 충족) |
+| `review_defect`         | 코드 리뷰 🔴 중 제안 시나리오가 없어 고치지 못한 것이 남았다 |
+| `refactor_broke_tests`  | 롤백 후에도 테스트가 깨져 있다             |
+| `security_blocking`     | 즉시 수정이 필요한 항목이 있다             |
+| `commitlint_failed`     | 커밋 메시지가 규칙을 어긴다                |
+| `e2e_failed`            | E2E가 실패했다                             |
+| `push_failed`           | push가 거부됐다                            |
+| `adr_todo`              | 구조 결정이 필요한데 문서에 답이 없다      |
+| `env_fact_unknown`      | 실제 환경에서만 확인되는 사실(프록시 뒤 IP 등)이 문서에 없고, 사용자 개발 환경을 건드리지 않고는 확인할 수 없다 |
+| `db_drift`              | 개발 DB가 브랜치와 어긋난다 (리셋 금지)    |
+| `tests_failing`         | 실패 중인 테스트가 남아 있다               |
+| `schema_violation`      | agent가 스키마를 어겼다 (복구 요청 후에도) |
+| `agent_died_2x`         | agent가 두 번 죽었다. 재시도 금지, 사람에게 |
+| `over_time_budget`      | 이슈 하나에 90분을 넘겼다                   |
+| `measure_over_budget`   | 측정 실제 소요가 시나리오 문서에 적은 예산의 1.5배를 넘었다 (남은 회차는 돌지 않는다) |
+
+---
+
+## 스키마 위반 처리
+
+**작업을 다시 시키지 않는다.** 코드와 커밋은 이미 나와 있고 없는 것은 보고서뿐이다. `SendMessage`로 같은 agent에게 JSON만 다시 요청한다. 1회 후에도 어긋나면 `schema_violation`으로 SKIP.
+
+---
+
+## 루프 리포트
+
+{buildOrder}를 다 돌면 한 번 출력한다.
+
+```
+이슈 21개 — 완료 16 · SKIP 3 · 사람 차례 2
+
+  ✅ #3 #4 #5 #6 #7 #8 #27 #9 #10 #39 #28 #29 #30 #11 #12 #13
+  ⏭️  #14 ac_gap · #15 adr_todo · #16 blocked_by_skipped
+  🙋 사람 차례 — /harness:tdd-loop 17 (승인) · #18은 #17 다음
+
+  ⚠️ 사람이 봐야 할 결정 2건
+     ADR-JOB-2  공고 version 이력을 스냅샷으로 둘지 diff로 둘지
+     ADR-AGR-1  서명 캔버스 좌표를 어디서 정규화할지
+
+  ⚠️ 갭 자동 메우기 2건 — #7(+2), #12(+1). PR 본문의 "자동으로 메운 갭"을 머지 전에 본다
+  ⚠️ 리뷰 결함 수정 1건 — #9(+1). PR 본문의 "리뷰 결함 처리"를 머지 전에 본다
+
+  ⚠️ security recommended 5건 · E2E 전부 미실행
+```
+
+**`⚠️`를 반드시 낸다.** 자율 실행은 "문제 없었다"가 아니라 "SKIP 조건에 안 걸렸다"는 뜻이다.
