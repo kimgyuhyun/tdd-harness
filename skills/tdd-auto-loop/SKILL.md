@@ -31,11 +31,12 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 | --- | --- |
 | Agent 도구로 `subagent_type: "harness:issue-worker"`를 띄운다 | 커스텀 에이전트 `issue-worker`에게 맡긴다고 이름으로 요청한다 |
 | `harness:ac-verifier` | 커스텀 에이전트 `ac-verifier` |
+| `harness:code-reviewer` | 커스텀 에이전트 `code-reviewer` |
 | `SendMessage`로 같은 agent에게 보낸다 | 같은 에이전트에 이어서 보낸다 |
 | `${CLAUDE_PLUGIN_ROOT}` (하네스 루트) | `C:\tdd-harness` (에이전트 TOML과 같은 가정). 스킬을 `~/.agents/skills`의 정션으로 읽으므로 이 `SKILL.md`에서 폴더를 거슬러 올라가 구하지 않는다 |
 | `/harness:{스킬}` | 그 스킬을 이름으로 부른다 |
 
-`issue-worker`·`ac-verifier` 에이전트가 없으면(하네스 README "Codex에서 쓰기"의 연결을 안 한 경우) 루프를 시작하지 않고 연결부터 하자고 안내한다. 자율 루프는 이슈마다 맥락을 새로 시작하는 것이 전제라, 한 대화에서 이슈를 이어 만들면 앞 이슈의 맥락이 뒤 이슈 판단에 섞인다.
+`issue-worker`·`ac-verifier`·`code-reviewer` 에이전트가 없으면(하네스 README "Codex에서 쓰기"의 연결을 안 한 경우) 루프를 시작하지 않고 연결부터 하자고 안내한다. 자율 루프는 이슈마다 맥락을 새로 시작하는 것이 전제라, 한 대화에서 이슈를 이어 만들면 앞 이슈의 맥락이 뒤 이슈 판단에 섞인다.
 
 **샌드박스 밖에서 돌릴 명령.** Codex 샌드박스 안에서는 아래 명령이 환경 문제처럼 보이는 오류로 실패한다. 처음부터 샌드박스 밖 실행(`sandbox_permissions: "require_escalated"`, 짧은 `justification`)으로 돌린다. 권한 모드는 "나 대신 승인"(자동 검토)을 전제로 한다.
 
@@ -71,7 +72,7 @@ cat .claude/harness.json
 
   [메인] precheck
   [만드는 agent] 1 시나리오 → 2 Red → 3 Green
-                 → 4 AC검증 → 5 Refactor → 6 보안
+                 → 4 AC검증·코드리뷰 → 5 Refactor → 6 보안
   [메인] 판정
   [PR agent] 7 PR
 ```
@@ -88,7 +89,9 @@ cat .claude/harness.json
 
 Agent 도구의 `subagent_type`에 **범위 이름 `harness:ac-verifier`를 그대로 쓴다.** 프로젝트나 개인 `.claude/agents/`에 같은 이름이 있으면 그쪽이 플러그인 에이전트를 덮으므로, 범위 이름을 써야 이 하네스의 검증자가 확실히 돈다.
 
-**검증자가 자기 출력을 원문 그대로 `{scenariosDir}/issue-{N}.md` 하단 `## AC 검증` 절에 직접 붙이고, 이슈 agent에게는 요약만 돌려준다.** 이슈 agent는 원문을 옮겨 쓰지 않는다(#40에서는 옮겨 쓰느라 출력 8천 토큰을 썼다). 그 아래 `### 구현자 이견`에만 쓰고 **검증자의 표를 고치지 않는다.** 사실 확인이 갈리면 파일 경로를 주고 검증자를 다시 띄운다. 6단계 보안 점검 결과도 같은 문서에 `## 보안 점검` 절로 남기고, 둘을 `docs: 이슈 {N}의 AC 검증과 보안 점검 결과를 남긴다` **한 커밋**으로 묶는다.
+**검증자가 자기 출력을 원문 그대로 `{scenariosDir}/issue-{N}.md` 하단 `## AC 검증` 절에 직접 붙이고, 이슈 agent에게는 요약만 돌려준다.** 이슈 agent는 원문을 옮겨 쓰지 않는다(#40에서는 옮겨 쓰느라 출력 8천 토큰을 썼다). 그 아래 `### 구현자 이견`에만 쓰고 **검증자의 표를 고치지 않는다.** 사실 확인이 갈리면 파일 경로를 주고 검증자를 다시 띄운다. 6단계 보안 점검 결과도 같은 문서에 `## 보안 점검` 절로 남기고, 코드 리뷰(아래)와 함께 `docs: 이슈 {N}의 AC 검증·코드 리뷰·보안 점검 결과를 남긴다` **한 커밋**으로 묶는다.
+
+AC 검증 뒤에 같은 이유로 `harness:code-reviewer`를 **따로 띄운다.** 검증자는 AC가 채워졌는지만 보므로, 예외를 삼키거나 트랜잭션 경계가 틀린 것처럼 테스트가 짚지 않은 결함은 남는다. 리뷰어도 원문을 `## 코드 리뷰` 절에 직접 붙이고 요약만 돌려준다. 🔴 결함은 리뷰어가 준 시나리오 줄로 한 번 고치고(agent 프롬프트 4-2), 🟡 구조 지적은 5단계 Refactor가 대상 후보로 읽는다.
 
 판정표를 구현자가 다시 쓰면, 검증자가 무엇을 틀렸는지가 기록에서 사라진다. 원문을 남기는 것은 검증자를 믿기 위해서가 아니라 **검증자를 나중에 채점하기 위해서다.**
 
@@ -288,6 +291,17 @@ Agent 도구의 `subagent_type`은 **범위 이름 `harness:issue-worker`**다. 
        특히 보라고 프롬프트에 적는다. 재검증 원문은 ## AC 검증 (재검증) 절로 붙는다.
      - 재검증 결과를 JSON의 ac_* 값으로 낸다. 메운 시나리오 줄은 gap_filled에 담는다.
      - 범위 밖으로 인정하기, AC 고치기, 승인된 시그니처 바꾸기는 하지 마라. 그건 사람의 결정이다.
+  4-2. Agent 도구로 subagent_type "harness:code-reviewer" 를 띄워 코드를 독립 리뷰받는다. 이슈 번호·base·브랜치를 준다.
+     리뷰어가 원문을 ## 코드 리뷰 절에 직접 붙이고 요약만 돌려준다 — 옮겨 쓰지 마라. 이견은 ### 구현자 이견 에만 쓴다.
+     🔴 결함이 있으면 딱 한 번 고친다. 재리뷰는 하지 않는다.
+     - 결함마다 리뷰어가 준 제안 시나리오 줄을 글자 그대로 ## 테스트 시나리오 절 맨 아래 ### 리뷰 후 추가 에 붙인다.
+       제안 줄이 없는 결함은 고치지 말고 남은 결함으로 센다. 시나리오를 새로 지어내지 마라.
+     - tdd-red 절차로 테스트를 쓴다. 실패하면 tdd-green 절차로 고친다. 바로 통과하면 결함이 아니었다는 뜻이다 —
+       테스트는 남기고 코드는 고치지 않는다. red_has_passing_test가 아니다.
+     - ## 코드 리뷰 아래 ### 결함 처리 에 결함 번호마다 한 줄씩 남긴다 (고침 / 바로 통과, 결함 아님 / 제안 줄 없음).
+     - 고치지 못하고 남은 🔴 수를 JSON review_defects 에, 붙인 시나리오 줄을 review_fixed 에 담는다.
+     - 결함이 아니라고 판단해 넘기기, 범위 밖으로 인정하기는 하지 마라. 그건 사람의 결정이다.
+     🟡 구조 지적은 5단계 tdd-refactor가 대상 후보로 읽는다. ⚪는 남기기만 한다.
   5. {하네스 루트}/skills/tdd-refactor/SKILL.md   를 수행한다
   6. {하네스 루트}/skills/security-review/SKILL.md 를 수행한다
 
@@ -311,8 +325,9 @@ push하지 마라. 커밋만 한다.
   1단계 끝 → docs: {제목}의 테스트 시나리오를 도출
   2단계 끝 → test: {제목}의 실패 테스트와 stub를 추가
   3단계 끝 → feat: {제목}   (본문에 closes #{N})
-  4·6단계 끝 → docs: 이슈 {N}의 AC 검증과 보안 점검 결과를 남긴다
+  4·6단계 끝 → docs: 이슈 {N}의 AC 검증·코드 리뷰·보안 점검 결과를 남긴다
   4-1을 했으면 → docs: 이슈 {N}의 검증 갭 시나리오를 추가 → test: … → (실패한 것이 있었으면) feat:/fix: …
+  4-2에서 고쳤으면 → docs: 이슈 {N}의 리뷰 결함 시나리오를 추가 → test: … → (실패한 것이 있었으면) fix: …
 긴 작업은 중간에 죽는다. 커밋해 두지 않으면 그때까지 한 게 전부 날아간다.
 commitlint 주의 — 제목을 대문자로 시작하면 거부된다 (subject-case).
 
@@ -338,9 +353,10 @@ commitlint 주의 — 제목을 대문자로 시작하면 거부된다 (subject-
 
 PR의 base는 {base}다. 본문에 closes #{N}을 넣는다.
 PR에 필요한 것은 저장소에 다 있다 — git log {base}..{branch} 의 단계 커밋,
-{scenariosDir}/issue-{N}.md 의 시나리오·## AC 검증·## 보안 점검 절. 소스 코드 본문은 읽지 마라.
+{scenariosDir}/issue-{N}.md 의 시나리오·## AC 검증·## 코드 리뷰·## 보안 점검 절. 소스 코드 본문은 읽지 마라.
 시나리오 문서에 ### 검증 후 추가 (자동 메우기) 가 있으면, PR 본문 "리뷰어가 봐줬으면 하는 것"에
 "자동으로 메운 갭" 소제목을 두고 그 시나리오 줄과 "바로 통과" 표시를 그대로 옮긴다. 사람이 머지 전에 볼 곳이 여기다.
+## 코드 리뷰 아래 ### 결함 처리 가 있으면 같은 곳에 "리뷰 결함 처리" 소제목을 두고 그 줄을 그대로 옮긴다.
 ## Red 기록 에 "기존 구현으로 통과"나 "Red에서 고친 테스트"가 있으면 같은 곳에 "Red 예외" 소제목을 두고 그 줄을 그대로 옮긴다.
 코드를 고치지 마라. 검증이나 E2E가 실패하면 고치지 말고 SKIP한다.
 
@@ -383,6 +399,7 @@ docker info > /dev/null 2>&1
 | 2 → 3 | `check-scenarios.mjs`가 0으로 끝나는가    | 1이면 `collect_mismatch`, 2면 `scenario_check_error` |
 | 2 → 3 | **기존 구현 선언 밖에서, 1회 수정 뒤에도 Red에서 통과한 테스트가 0개인가** | `red_has_passing_test` |
 | 4     | 1회 자동 메우기 뒤에 AC가 전부 ✅인가 (⚠️ 부분 충족도 갭이다) | `ac_gap`               |
+| 4-2   | 1회 수정 뒤에 고치지 못한 리뷰 🔴가 0개인가 | `review_defect`        |
 | 3     | 측정 기록 AC의 측정이 시나리오 문서 예산의 1.5배를 넘었는가 | `measure_over_budget` |
 | 5     | 롤백 후에도 테스트가 깨져 있는가          | `refactor_broke_tests` |
 | 6     | `blocking` 항목이 있는가                  | `security_blocking`    |
@@ -429,7 +446,7 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 | 1 시나리오 | `docs: {제목}의 테스트 시나리오를 도출`    |
 | 2 Red      | `test: {제목}의 실패 테스트와 stub를 추가` |
 | 3 Green    | `feat: {제목}` (본문에 `closes #{N}`)      |
-| 4·6 기록   | `docs: 이슈 {N}의 AC 검증과 보안 점검 결과를 남긴다` |
+| 4·6 기록   | `docs: 이슈 {N}의 AC 검증·코드 리뷰·보안 점검 결과를 남긴다` |
 
 4-1 자동 메우기를 했으면 시나리오 추가(`docs:`) → 테스트(`test:`) → 구현을 고쳤으면 `feat:`·`fix:` 순서로 커밋한다. 5·6단계에서 고친 것이 있으면 그때도 커밋한다.
 
@@ -476,6 +493,8 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
   "ac_partial": 0,
   "ac_gaps": [],
   "gap_filled": [],
+  "review_defects": 0,
+  "review_fixed": [],
   "tests_added": 25,
   "tests_total": 94,
   "tests_failed": 0,
@@ -499,6 +518,8 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 
 `ac_*`는 **4-1 자동 메우기를 했으면 재검증 결과**다. `gap_filled`는 4-1에서 붙인 시나리오 줄(글자 그대로)의 목록이고, 메우지 않았으면 빈 배열이다. 메운 시나리오도 `scenario_count`·`tests_added`에 들어간다. `red_tests_passed`는 2단계 Red만 센다 — 4-1에서 바로 통과한 테스트는 구현이 이미 있어서이므로 세지 않는다. 기존 구현 선언에 있는 테스트도 세지 않고 `red_existing_passed`에 센다. 1회 수정으로 좋은 실패가 된 테스트도 세지 않고 이름을 `red_fixed`에 담는다. 즉 `red_tests_passed`는 **선언 밖에서 수정 뒤에도 통과한 테스트 수**다.
 
+`review_defects`는 4-2 뒤에 **고치지 못하고 남은** 리뷰 🔴 수다(제안 줄이 없던 것). `review_fixed`는 4-2에서 붙인 시나리오 줄의 목록이다. 이 시나리오도 `scenario_count`·`tests_added`에 들어가고, 바로 통과한 것은 `red_tests_passed`에 세지 않는다.
+
 `tests_total`은 **저장소 전체 스위트**, `tests_added`는 **이번 이슈가 더한 개수**다. `scenario_count`와 대조하는 건 `tests_added`다. 둘을 구분하지 않으면 멀쩡한 결과를 `collect_mismatch`로 잘못 SKIP한다.
 
 `needs_decision`은 문서에 답이 없어 막혔을 때만 채운다. 루프 끝에 모아서 사용자에게 가져간다.
@@ -518,6 +539,7 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 | `status == "SKIP"`                     | agent가 보고한 사유 |
 | `ac_passed == false`                   | `ac_gap`           |
 | **`ac_partial > 0`**                   | **`ac_gap`**       |
+| `review_defects > 0`                   | `review_defect`    |
 | `red_tests_passed > 0`                 | `red_has_passing_test` |
 | `check-scenarios.mjs` 종료 코드 1      | `collect_mismatch` |
 | `check-scenarios.mjs` 종료 코드 2      | `scenario_check_error` |
@@ -593,6 +615,7 @@ gh issue comment {N} --body-file {리포트파일}
 | `scenario_check_error`  | `check-scenarios.mjs`가 대조를 못 했다 (문서·설정·git 오류, 종료 코드 2) |
 | `green_failed`          | tdd-green의 재시도 한도까지 갔는데 통과하지 못했다 |
 | `ac_gap`                | AC 충족이 확인되지 않았다 (❌ 또는 ⚠️ 부분 충족) |
+| `review_defect`         | 코드 리뷰 🔴 중 제안 시나리오가 없어 고치지 못한 것이 남았다 |
 | `refactor_broke_tests`  | 롤백 후에도 테스트가 깨져 있다             |
 | `security_blocking`     | 즉시 수정이 필요한 항목이 있다             |
 | `commitlint_failed`     | 커밋 메시지가 규칙을 어긴다                |
@@ -631,6 +654,7 @@ gh issue comment {N} --body-file {리포트파일}
      ADR-AGR-1  서명 캔버스 좌표를 어디서 정규화할지
 
   ⚠️ 갭 자동 메우기 2건 — #7(+2), #12(+1). PR 본문의 "자동으로 메운 갭"을 머지 전에 본다
+  ⚠️ 리뷰 결함 수정 1건 — #9(+1). PR 본문의 "리뷰 결함 처리"를 머지 전에 본다
 
   ⚠️ security recommended 5건 · E2E 전부 미실행
 ```
