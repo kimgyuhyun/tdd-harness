@@ -12,11 +12,14 @@
 //   (셸이 timeout·docker compose exec 뒤에 와도, .exe·경로가 붙어도), … | sh, bash <<EOF.
 //   node -e·python -c 처럼 다른 언어로 감싼 명령은 보지 못한다.
 //
+// 규칙에 check(셸 명령)가 있으면 패턴이 맞을 때 바로 막지 않고, 명령 전체를 그 검사의 표준 입력으로 넘겨
+// 0이 아닌 종료일 때만 막는다(예: gh issue create 본문 검사 — perf-guard.mjs issue-check).
+//
 // 설정이 없으면 조용히 통과한다. 이 플러그인이 켜진 다른 프로젝트를 막으면 안 된다.
 // 설정이 있는데 못 읽으면(JSON 오류, blockedCommands가 배열이 아님, 패턴이 정규식이 아님) 셸 명령을 전부 막는다.
 // 그냥 통과시키면 오타 하나로 보호가 다 꺼져도 아무도 모른다. 고치는 것은 파일 편집 도구로 한다.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -227,6 +230,16 @@ function main() {
     for (const seg of segments) {
       if (!re.test(seg)) continue;
       if (unless && unless.test(seg)) continue;
+      if (rule.check) {
+        // 패턴만으로 가릴 수 없는 명령(본문 파일을 읽어야 하는 gh issue create 등)은 검사 명령에 맡긴다.
+        // 명령 전체를 표준 입력으로 넘기고, 0으로 끝나면 통과, 아니면(못 돌린 경우 포함) 그 출력과 함께 막는다
+        const r = spawnSync(rule.check, { input: command, cwd, shell: true, encoding: 'utf8', timeout: 15000 });
+        if (r.status === 0) continue;
+        const out = `${r.stdout || ''}${r.stderr || ''}`.trim() || (r.error ? r.error.message : `종료 ${r.status}`);
+        deny(
+          `하네스 검사가 막은 명령입니다.\n\n  세그먼트: ${seg.trim()}\n  검사: ${rule.check}\n  이유: ${rule.reason || '(.claude/harness.json 의 blockedCommands 참조)'}\n\n${out}`
+        );
+      }
       deny(
         `하네스가 막은 명령입니다.\n\n  세그먼트: ${seg.trim()}\n  규칙: ${rule.pattern}\n  이유: ${rule.reason || '(.claude/harness.json 의 blockedCommands 참조)'}` +
           (rule.unless ? `\n  허용 조건: ${rule.unless}` : '')
