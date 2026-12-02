@@ -13,6 +13,8 @@
 //   node -e·python -c 처럼 다른 언어로 감싼 명령은 보지 못한다.
 //
 // 설정이 없으면 조용히 통과한다. 이 플러그인이 켜진 다른 프로젝트를 막으면 안 된다.
+// 설정이 있는데 못 읽으면(JSON 오류, blockedCommands가 배열이 아님, 패턴이 정규식이 아님) 셸 명령을 전부 막는다.
+// 그냥 통과시키면 오타 하나로 보호가 다 꺼져도 아무도 모른다. 고치는 것은 파일 편집 도구로 한다.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -145,14 +147,32 @@ function findRoot(cwd) {
   }
 }
 
+// { rules } 또는 { error }. 파일이 없으면 규칙 0개(하네스를 안 쓰는 프로젝트)다.
 function loadRules(cwd) {
-  const root = findRoot(cwd);
+  const path = join(findRoot(cwd), '.claude', 'harness.json');
+  let text;
   try {
-    const cfg = JSON.parse(readFileSync(join(root, '.claude', 'harness.json'), 'utf8'));
-    return Array.isArray(cfg.blockedCommands) ? cfg.blockedCommands : [];
-  } catch {
-    return [];
+    text = readFileSync(path, 'utf8');
+  } catch (e) {
+    return e.code === 'ENOENT' ? { rules: [] } : { error: `${path} 을 읽지 못했다 (${e.code || e.message})` };
   }
+  let cfg;
+  try {
+    cfg = JSON.parse(text.replace(/^﻿/, ''));
+  } catch (e) {
+    return { error: `${path} 이 올바른 JSON이 아니다 (${e.message})` };
+  }
+  if (cfg.blockedCommands === undefined) return { rules: [] };
+  if (!Array.isArray(cfg.blockedCommands)) return { error: `${path} 의 blockedCommands 가 배열이 아니다` };
+  for (const [i, rule] of cfg.blockedCommands.entries()) {
+    if (!rule || typeof rule.pattern !== 'string' || !rule.pattern) return { error: `${path} 의 blockedCommands[${i}] 에 pattern 이 없다` };
+    try {
+      new RegExp(rule.pattern);
+    } catch (e) {
+      return { error: `${path} 의 blockedCommands[${i}].pattern 이 정규식이 아니다 (${e.message})` };
+    }
+  }
+  return { rules: cfg.blockedCommands };
 }
 
 function deny(reason) {
@@ -185,20 +205,17 @@ function main() {
   if (!command.trim()) process.exit(PASS);
 
   const cwd = input.cwd || process.cwd();
-  const rules = loadRules(cwd);
+  const { rules, error } = loadRules(cwd);
+  if (error) {
+    deny(`금지 명령 설정을 읽지 못해 셸 명령을 막았습니다.\n\n  ${error}\n\n파일 편집 도구로 설정을 고친 뒤 다시 실행하세요.`);
+  }
   if (rules.length === 0) process.exit(PASS);
 
   const segments = decompose(command);
 
   for (const rule of rules) {
-    if (!rule || !rule.pattern) continue;
-    let re;
-    try {
-      // git branch -D(강제 삭제)와 -d(병합된 것만 삭제)처럼 대소문자가 뜻을 가르는 규칙만 caseSensitive를 켠다
-      re = new RegExp(rule.pattern, rule.caseSensitive ? '' : 'i');
-    } catch {
-      continue;
-    }
+    // git branch -D(강제 삭제)와 -d(병합된 것만 삭제)처럼 대소문자가 뜻을 가르는 규칙만 caseSensitive를 켠다
+    const re = new RegExp(rule.pattern, rule.caseSensitive ? '' : 'i');
     let unless = null;
     if (rule.unless) {
       try {

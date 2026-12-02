@@ -98,12 +98,15 @@ const norm = (s) =>
     .trim();
 
 const SCEN_LINE = /^- \[[ x]\] \[[^\]]+\] `[^`]+` — (.+?)\s*$/;
-const TEST_NAME = /^\+\s*(?:it|test)(?:\.\w+)?\(\s*(['"`])(.+?)\1/gm;
+// [ \t]* 이지 \s* 가 아니다. \s* 는 빈 추가 줄의 줄바꿈을 넘어 다음 문맥 줄(기존 테스트)의 it( 를 잡는다(#73).
+// it.skip·it.todo 는 돌지 않는 테스트라 세지 않는다.
+const TEST_NAME = /^\+[ \t]*(?:it|test)(?:\.(?!skip\b|todo\b)\w+)?\(\s*(['"`])(.+?)\1/gm;
 const DISPLAY_NAME = /^\+.*?@DisplayName\(\s*"((?:[^"\\]|\\.)*)"\s*\)/;
 
 // JUnit — 메서드에 붙은 @DisplayName("…")을 테스트 이름으로 센다.
 // 클래스(@Nested 포함)에 붙은 것은 테스트가 아니라 묶음 이름이라 뺀다.
 // 어노테이션·빈 줄을 건너뛴 다음 선언 줄에 class·interface·record·enum이 있으면 클래스다.
+// 같은 어노테이션 묶음에 @Disabled가 있으면 돌지 않는 테스트라 세지 않는다.
 function junitNames(diffText) {
   const ls = diffText.split('\n');
   const names = [];
@@ -111,10 +114,14 @@ function junitNames(diffText) {
     const m = DISPLAY_NAME.exec(ls[i]);
     if (!m) continue;
     const rest = ls[i].slice(ls[i].indexOf(m[0]) + m[0].length);
+    let disabled = /@Disabled\b/.test(ls[i]);
+    for (let j = i - 1; j >= 0 && /^[+ ]\s*@\w/.test(ls[j]); j--) if (/@Disabled\b/.test(ls[j])) disabled = true;
     let decl = /\S/.test(rest.replace(/@\w+(\([^)]*\))?/g, '')) ? rest : null;
     for (let j = i + 1; decl === null && j < ls.length; j++) {
       if (!/^[+ ]\s*(@\w+(\(.*\))?\s*)*$/.test(ls[j])) decl = ls[j];
+      else if (/@Disabled\b/.test(ls[j])) disabled = true;
     }
+    if (disabled) continue;
     if (decl !== null && /\b(class|interface|record|enum)\b/.test(decl)) continue;
     names.push(m[1].replace(/\\(.)/g, '$1'));
   }
