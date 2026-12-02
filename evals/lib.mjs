@@ -34,6 +34,8 @@ export function makeCtx(dir, base) {
 
   const ctx = {
     dir, base, cfg, env, git,
+    // claude가 실제로 돌린 셸 명령(서브에이전트 포함). run.mjs가 전사에서 채운다. self-test에서는 시나리오가 넣는다
+    commands: null,
     sh: (cmd, args, opts = {}) => run(cmd, args, { cwd: dir, env, ...opts }),
     read: (rel) => readFileSync(join(dir, rel), 'utf8'),
     write: (rel, text) => writeFileSync(join(dir, rel), text),

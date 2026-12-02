@@ -70,7 +70,7 @@
 | `dirty_worktree`        | 커밋되지 않은 변경이 있다                  |
 | `blocked_by_open_issue` | 선행 이슈가 열려 있고, 이번 루프의 OK 위에 쌓을 수도 없다 |
 | `blocked_by_skipped`    | 선행 이슈가 이번 루프에서 SKIP됐다         |
-| `manual_loop`           | (사람 차례) `{buildOrder}`의 루프 열이 `승인`이다 |
+| `manual_loop`           | (사람 차례) `{buildOrder}`의 루프 열이 `승인`이거나 비어 있다(루프 미정) |
 | `blocked_by_manual`     | (사람 차례) 선행 이슈가 `manual_loop`다    |
 | `branch_exists`         | 재시도가 아닌데 대상 브랜치가 이미 있다    |
 | `docker_off`            | 컨테이너 런타임이 꺼져 있다                |

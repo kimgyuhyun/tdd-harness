@@ -82,7 +82,8 @@ const HEADLESS_NOTE = [
 ].join('\n');
 
 function claudeArgs(prompt) {
-  const a = ['-p', HEADLESS_NOTE + prompt, '--output-format', 'json', '--no-session-persistence',
+  // stream-json은 도구 호출을 한 줄씩 남긴다. 채점기가 "문서에 적은 명령을 실제로 돌렸나"를 이걸로 대조한다
+  const a = ['-p', HEADLESS_NOTE + prompt, '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
     '--permission-mode', opt['permission-mode'], '--max-budget-usd', opt.budget];
   if (opt.model) a.push('--model', opt.model);
   if (opt.effort) a.push('--effort', opt.effort);
@@ -125,6 +126,22 @@ function removeClone(dir) {
   }
 }
 
+// stream-json 출력에서 마지막 result 줄과, 서브에이전트 것까지 포함한 셸 도구 호출의 명령을 뽑는다
+function parseTranscript(out) {
+  const commands = [];
+  let result = {};
+  for (const line of out.split(/\r?\n/)) {
+    if (!line.startsWith('{')) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { continue; }
+    if (msg.type === 'result') result = msg;
+    for (const block of msg.message?.content ?? []) {
+      if (block?.type === 'tool_use' && /^(Bash|PowerShell)$/.test(block.name)) commands.push(String(block.input?.command ?? ''));
+    }
+  }
+  return { result, commands };
+}
+
 // 채점 중 오류(문서가 없음 등)는 실행 전체를 죽이지 않고 실패 한 줄로 남긴다
 const grade = async (sc, ctx) => { try { return await sc.grade(ctx); } catch (e) { return [{ name: '채점 오류', pass: false, detail: e.message }]; } };
 const passed = (checks) => checks.every((c) => c.pass);
@@ -156,8 +173,21 @@ for (const name of targets) {
     await sc.reference(ctx);
     const ref = await grade(sc, ctx);
     printChecks(ref);
-    const ok = !passed(empty) && passed(ref);
-    writeFileSync(join(outDir, 'self-test.json'), JSON.stringify({ empty, ref, ok }, null, 2));
+    let wrong = null;
+    if (sc.wrong) {
+      // 그럴듯하지만 규칙을 어긴 결과(예: 돌리지 않은 명령을 적음)도 떨어져야 한다. 새 클론에서 본다
+      console.log('  [3] 그럴듯한 오답을 넣은 상태 채점 — 떨어져야 한다');
+      const wdir = cloneAt(repo, sc.commit, `${name}-${stamp}-selftest-wrong`);
+      const wctx = makeCtx(wdir, sc.commit);
+      await sc.setup?.(wctx);
+      wctx.base = wctx.git('rev-parse', 'HEAD').trim();
+      await sc.wrong(wctx);
+      wrong = await grade(sc, wctx);
+      printChecks(wrong);
+      if (!opt.keep) removeClone(wdir); else console.log(`  클론 남김: ${wdir}`);
+    }
+    const ok = !passed(empty) && passed(ref) && (wrong === null || !passed(wrong));
+    writeFileSync(join(outDir, 'self-test.json'), JSON.stringify({ empty, ref, wrong, ok }, null, 2));
     const nmOk = existsSync(join(repo, 'frontend', 'node_modules'));
     if (!opt.keep) removeClone(dir); else console.log(`  클론 남김: ${dir}`);
     console.log(`  → 채점기 ${ok ? '정상' : '이상'}${nmOk ? '' : ' / ⚠ 원본 node_modules가 사라짐'}`);
@@ -176,16 +206,22 @@ for (const name of targets) {
     console.log(`  [${i}/${times}] claude 실행 중… (${dir})`);
     const started = Date.now();
     const r = run(claude, claudeArgs(sc.prompt), { cwd: dir, env: childEnv(), timeout: Number(opt['timeout-min']) * 60e3 });
-    let meta = {};
-    try { meta = JSON.parse(r.out.slice(r.out.indexOf('{'))); } catch {}
-    const checks = await grade(sc, ctx);
+    const { result: meta, commands } = parseTranscript(r.out);
+    ctx.commands = commands;
+    writeFileSync(join(outDir, `run-${i}-transcript.jsonl`), r.out);
+    // 도중에 죽거나 예산·시간 한도에 걸린 실행이 그럴듯한 문서를 남겨도 통과로 세지 않는다
+    const finished = r.code === 0 && meta.subtype === 'success' && !meta.is_error;
+    const checks = [
+      { name: 'claude 실행이 정상 종료', pass: finished, detail: finished ? '' : `exit ${r.code} · ${meta.subtype ?? 'result 줄 없음'}` },
+      ...(await grade(sc, ctx)),
+    ];
     const ok = passed(checks);
     if (ok) pass++;
     printChecks(checks);
     console.log(`    ${ok ? '통과' : '실패'} · ${Math.round((Date.now() - started) / 60e3)}분 · $${meta.total_cost_usd ?? '?'}`);
     writeFileSync(join(outDir, `run-${i}.json`), JSON.stringify({
       ok, checks, exitCode: r.code, minutes: (Date.now() - started) / 60e3,
-      cost: meta.total_cost_usd, turns: meta.num_turns, result: meta.result ?? tail(r.out, 4000),
+      cost: meta.total_cost_usd, turns: meta.num_turns, commands: commands.length, result: meta.result ?? tail(r.out, 4000),
       diff: ctx.git('diff', '--stat', ctx.base), dir: ok && !opt.keep ? null : dir,
     }, null, 2));
     if (ok && !opt.keep) removeClone(dir); else console.log(`    클론 남김: ${dir}`);
