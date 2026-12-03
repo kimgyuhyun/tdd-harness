@@ -10,11 +10,11 @@ description: 이슈 하나를 TDD 풀 사이클 7단계로 끝까지 진행하�
   0. 사전 점검 (브랜치·선행 이슈·환경)                        ← 메인
   1. /harness:test-scenarios {N}   시그니처 + 시나리오        [게이트 2개]  ┐
   2. /harness:tdd-red {N}          실패 테스트 + stub                      │
-  3. /harness:tdd-green {N}        최소 구현, 전체 통과                    │ 작업 agent 하나
+  3. /harness:tdd-green {N}        최소 구현, 이슈 테스트 통과             │ 작업 agent 하나
   4. harness:ac-verifier {N}       AC 충족 독립 검증 (서브에이전트)         │ (게이트는 메인이 전달)
      harness:code-reviewer {N}     코드 독립 리뷰 (서브에이전트)            │
   5. /harness:tdd-refactor {N}     구조 개선                 [게이트*]    │
-  6. /harness:security-review {N}  타입·보안 3분류          [게이트*]    ┘
+  6. /harness:security-review {N}  타입·보안 3분류, 전체 테스트 1회 [게이트*] ┘
   7. /harness:create-pr            검증 → push → PR          [게이트] (새 agent)
 
   * 고칠 항목이 0개면 묻지 않는다
@@ -163,10 +163,10 @@ docker info > /dev/null 2>&1 && echo "컨테이너 런타임 OK" || echo "꺼짐
 | --- | ---------------------- | ------------------------------------ | ----------------------------- |
 | 1   | test-scenarios         | `{scenariosDir}/issue-{N}.md`        | 시그니처 승인, 시나리오 승인  |
 | 2   | tdd-red                | 테스트 파일 + stub, 전부 빨간불      | —                             |
-| 3   | tdd-green              | 구현, 전체 통과 + 커버리지           | — (5회 루프 실패 시 중단)     |
+| 3   | tdd-green              | 구현, 이슈 테스트 통과 + 커버리지    | — (5회 루프 실패 시 중단)     |
 | 4   | `harness:ac-verifier` → `harness:code-reviewer` | AC별 ✅/⚠️/❌ 판정, 🔴/🟡/⚪ 리뷰 | — (갭·🔴가 있으면 판단을 묻는다) |
 | 5   | tdd-refactor           | 구조 개선                            | 대상 목록 승인 (0개면 없음)   |
-| 6   | security-review        | 3분류 보고                           | 🔴 수정 승인 (0개면 없음)     |
+| 6   | security-review        | 3분류 보고, 전체 테스트 1회          | 🔴 수정 승인 (0개면 없음)     |
 | 7   | create-pr (새 agent)   | PR                                   | 초안 승인 (push·PR 생성 포함) |
 
 ### 전달하는 방법
@@ -290,7 +290,7 @@ create-pr이 알아서 처리한다. 설정이 없으면 PR 본문에 `E2E 미�
 | 있지만 `> 상태:`가 `시그니처 승인`이다 | 1단계 (시나리오 도출부터) |
 | 체크박스가 전부 `[ ]`이고 `test:` 커밋이 없다 | 2단계 |
 | `test:` 커밋이 있고 체크박스가 전부 `[ ]`이거나 일부 `[x]`다 | 3단계 — 그 지점부터 |
-| 전부 `[x]`인데 `feat:` 커밋이 없다 | 3단계 마지막 (전체 테스트부터) |
+| 전부 `[x]`인데 `feat:` 커밋이 없다 | 3단계 마지막 (테스트 파일 수정 확인부터) |
 | `feat:` 커밋이 있고 `## AC 검증` 절이 없다 | 4단계 |
 | `## AC 검증`에 ⚠️·❌가 있고, 그 아래 판단 기록(범위 밖 인정·재검증)이 없다 | 4단계 갭 판단 |
 | `## AC 검증`이 있고(갭 없음 또는 판단 기록 있음) `## 코드 리뷰` 절이 없다 | 4단계 (코드 리뷰부터) |
