@@ -21,7 +21,7 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 | --- | --- |
 | `gh` 전부 | "토큰이 유효하지 않다", `api.github.com` 연결 실패, DLL 초기화 실패 — 키링·네트워크가 막힌 것이다 |
 | `git fetch`·`git pull`·`git push` | `.git/FETCH_HEAD` 권한 거부, 원격 연결 실패 |
-| `docker`·`docker compose`, Testcontainers를 쓰는 테스트(`{test}`·`{testFile}`·`{verify}`) | Docker 엔진 파이프 `Access is denied` |
+| `docker`·`docker compose`, Testcontainers를 쓰는 테스트(`{test}`·`{testFiles}`·`{testFile}`·`{verify}`) | Docker 엔진 파이프 `Access is denied` |
 | `gradlew` | `~/.gradle` 잠금 파일 권한 거부 |
 
 이 오류를 샌드박스 안에서 보고 `gh_unauthenticated`·`docker_off` 같은 사유로 SKIP하지 않는다. 샌드박스 밖으로 다시 돌린 뒤에도 실패하면 그때가 진짜 사유다. 자동 검토가 요청을 거부하면 그 거부 사유를 적고 SKIP한다. 전체 접근으로 바꾸거나 Codex를 다른 설정으로 다시 띄우는 요청은 하지 않는다(자동 검토가 거부한다).
