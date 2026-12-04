@@ -2,6 +2,7 @@
 name: code-reviewer
 description: AC 검증 뒤에 이번 이슈의 운영 코드 변경을 독립 리뷰하는 에이전트. AC 충족이 아니라 테스트가 짚지 않은 결함(틀린 동작, 삼킨 예외, 트랜잭션·동시성 경계, ADR·계층 위반)을 찾는다. 구현한 쪽과 다른 눈으로 보는 것이 목적이므로, 코드를 고치지 않고 판정과 근거만 낸다.
 tools: Read, Grep, Glob, Bash
+effort: high
 ---
 
 # 코드 리뷰

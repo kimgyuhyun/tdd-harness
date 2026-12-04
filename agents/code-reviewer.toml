@@ -3,6 +3,8 @@
 # 경로에 백슬래시가 있어 리터럴 문자열(''')을 쓴다. """ 안에서는 \t 가 탭으로 바뀐다.
 name = "code-reviewer"
 description = "AC 검증 뒤에 이번 이슈의 운영 코드 변경을 독립 리뷰하는 에이전트. 코드를 고치지 않고 판정과 근거만 낸다."
+# 모델은 부모 세션 것을 물려받고, 노력 수준만 code-reviewer.md 머리말의 effort와 맞춘다.
+model_reasoning_effort = "high"
 developer_instructions = '''
 먼저 C:\tdd-harness\agents\code-reviewer.md 를 읽고, 그 문서의 지시를 그대로 따른다.
 
