@@ -132,9 +132,18 @@ closes #1
 
 **E2E만 돌리지 않는다.** 어차피 CI가 전부 볼 것이고, 여기서 잡으면 훨씬 빠르다.
 
+**security-review가 같은 코드로 통과시켰으면 다시 돌리지 않는다.** `{scenariosDir}/issue-{N}.md`의 `## 보안 점검` 절에 `코드 지문`이 있으면 security-review 8단계와 같은 명령으로 지금 지문을 구한다(시작 전 확인에서 커밋 안 된 변경이 없음을 봤으므로 HEAD의 코드다).
+
+```bash
+i=$(mktemp -u); GIT_INDEX_FILE=$i git add -A -- . ':!{scenariosDir}' && GIT_INDEX_FILE=$i git write-tree; rm -f "$i"
+```
+
+- **같으면** `{verify}`를 건너뛴다. "확인한 것"에 `빌드·타입·린트·단위 테스트 통과 (security-review 전체 검증, 코드 지문 {앞 7자})`로 적고 4번으로 간다
+- **다르거나 지문이 없으면** 아래대로 `{verify}`를 돌린다
+
 설정의 `{verify}` 명령을 돌린다. 빌드·타입 검사·린트·단위 테스트를 한 번에 묶은 값이다.
 
-**그대로 돌린다. 캐시를 지우는 옵션(`--rerun-tasks`, `cleanTest`, `clean`)을 붙이지 않는다.** security-review 8단계가 전체 테스트를 방금 돌렸고 그 뒤로 코드가 바뀌지 않았으면, Gradle은 그 결과를 그대로 써서 테스트 작업을 `UP-TO-DATE`로 건너뛴다. 이슈 하나에 전체 테스트가 두 번 도는 것을 막는 장치다.
+**그대로 돌린다. 캐시를 지우는 옵션(`--rerun-tasks`, `cleanTest`, `clean`)을 붙이지 않는다.** Gradle처럼 입력이 바뀌지 않은 작업을 건너뛰는 빌드 도구는 security-review 8단계의 결과를 그대로 써서, 바뀐 코드에 걸린 작업만 다시 돈다.
 
 > **순서를 바꾸지 않는다.** 프레임워크가 빌드 시점에 전역 타입을 생성하는 프로젝트가 있어서, `{verify}`의 순서 자체가 결정이다. 한 단계만 따로 돌리고 싶으면 그 단계의 키(`{typecheck}` 등)를 쓴다.
 
