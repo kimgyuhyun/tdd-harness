@@ -13,6 +13,7 @@
   "branch": "feat/{domain}/issue-{N}",
   "test": "pnpm test",
   "testFile": "pnpm --filter @myapp/api test -- --run {file}",
+  "testFiles": "pnpm --filter @myapp/api test -- --run {files}",
   "testGlobs": ["*.test.ts", "*.test.tsx"],
   "coverage": "pnpm --filter @myapp/api exec vitest run --coverage",
   "verify": "pnpm build && pnpm typecheck && pnpm lint && pnpm test",

@@ -140,6 +140,7 @@ claude plugin install harness@tdd-harness
 | `branch`             | 브랜치 이름 규칙. `{domain}`·`{N}`을 채워 쓴다               |
 | `test`               | 전체 테스트                                                  |
 | `testFile`           | 파일 하나만 돌리는 명령. `{file}`을 채워 쓴다                |
+| `testFiles`          | 여러 파일을 **한 번에** 돌리는 명령. `{files}`에 파일 경로를 공백으로 이어 채워 쓴다. 스킬은 이 값이 있으면 이번 이슈의 테스트 파일을 이 명령 한 번으로 돌리고, 없으면 `testFile`로 파일마다 돌린다. 실행마다 빌드 도구·DB 컨테이너가 다시 뜨는 프로젝트(Gradle + Testcontainers 등)에서 시간을 가장 크게 줄인다 |
 | `testGlobs`          | 대조 스크립트가 셀 테스트 파일 (git pathspec). 없으면 `*.test.ts`·`*.test.tsx`. 단위 테스트가 `.spec.ts`면 `apps/api/*.spec.ts`처럼 E2E 폴더와 겹치지 않게. JUnit이면 `*Test.java` |
 | `coverage`           | 커버리지 측정                                                |
 | `verify`             | PR 전 검증. **빌드→타입→린트→테스트 순서 자체가 결정이다**   |
