@@ -14,7 +14,7 @@ description: 이슈 하나를 TDD 풀 사이클 7단계로 끝까지 진행하�
   4. harness:ac-verifier {N}       AC 충족 독립 검증 (서브에이전트)         │ (게이트는 메인이 전달)
      harness:code-reviewer {N}     코드 독립 리뷰 (서브에이전트)            │
   5. /harness:tdd-refactor {N}     구조 개선                 [게이트*]    │
-  6. /harness:security-review {N}  타입·보안 3분류, 전체 테스트 1회 [게이트*] ┘
+  6. /harness:security-review {N}  타입·보안 3분류, 전체 검증 1회 [게이트*] ┘
   7. /harness:create-pr            검증 → push → PR          [게이트] (새 agent)
 
   * 고칠 항목이 0개면 묻지 않는다
@@ -166,7 +166,7 @@ docker info > /dev/null 2>&1 && echo "컨테이너 런타임 OK" || echo "꺼짐
 | 3   | tdd-green              | 구현, 이슈 테스트 통과 + 커버리지    | — (5회 루프 실패 시 중단)     |
 | 4   | `harness:ac-verifier` → `harness:code-reviewer` | AC별 ✅/⚠️/❌ 판정, 🔴/🟡/⚪ 리뷰 | — (갭·🔴가 있으면 판단을 묻는다) |
 | 5   | tdd-refactor           | 구조 개선                            | 대상 목록 승인 (0개면 없음)   |
-| 6   | security-review        | 3분류 보고, 전체 테스트 1회          | 🔴 수정 승인 (0개면 없음)     |
+| 6   | security-review        | 3분류 보고, 전체 검증 1회            | 🔴 수정 승인 (0개면 없음)     |
 | 7   | create-pr (새 agent)   | PR                                   | 초안 승인 (push·PR 생성 포함) |
 
 ### 전달하는 방법
