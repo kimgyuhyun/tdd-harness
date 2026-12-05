@@ -11,7 +11,7 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 | `harness:code-reviewer` | 커스텀 에이전트 `code-reviewer` |
 | `SendMessage`로 같은 agent에게 보낸다 | 같은 에이전트에 이어서 보낸다. 이어 보낼 수 없으면 이 대화에서 그 단계부터 직접 이어 간다 |
 | `${CLAUDE_PLUGIN_ROOT}` (하네스 루트) | `C:\tdd-harness` (에이전트 TOML과 같은 가정). 스킬을 `~/.agents/skills`의 정션으로 읽으므로 이 `SKILL.md`에서 폴더를 거슬러 올라가 구하지 않는다 |
-| `/harness:{스킬} {N}` | 그 스킬을 이름으로 부른다 |
+| `/harness:{스킬} {N}`, `harness:{스킬}`(위 에이전트 말고) | 그 스킬을 `harness:` 없이 이름으로 부른다(`harness:triage` → `triage`) |
 
 `issue-worker`·`ac-verifier`·`code-reviewer` 에이전트가 없으면(하네스 README "Codex에서 쓰기"의 연결을 안 한 경우) 1~6단계를 이 대화에서 차례로 직접 진행한다. 4단계 AC 검증과 코드 리뷰만은 구현한 맥락과 떨어뜨려야 하므로, 에이전트가 없으면 진행하지 말고 연결부터 하자고 안내한다.
 

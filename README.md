@@ -262,6 +262,7 @@ expect(...).rejects.toThrow()
 - 자율 루프에서는 단계마다 커밋한다. 마지막에 한 번만 커밋하지 않는다.
 - 승인 범위 밖(강제 푸시, 삭제, 이력 조작, PRD 기술 결정에 없는 의존성 추가, 외부 서비스 실호출)은 SKIP한다.
 - 코드를 바꾸는 요청을 받으면 손대기 전에 `harness:triage`로 경로(경량 변경·가벼운 이슈·기획)와 루프를 정한다. 규칙은 그 스킬에만 있다. 프로젝트의 트래픽 경로와 장치는 `{conventions}`의 `## 트래픽 경로와 장치` 절에 둔다.
+- Codex에서는 스킬을 `harness:` 없이 이름으로 부른다(`harness:triage` → `triage`, `/harness:tdd-loop` → `tdd-loop`).
 ```
 
 ### 4. 프로젝트 훅 — timeout과 경로
