@@ -4,6 +4,19 @@
 
 프로젝트마다 다른 값(문서 경로, 테스트 명령, 브랜치 규칙)은 전부 그 프로젝트의 `.claude/harness.json`에서 읽는다. 스킬 본문에는 프로젝트 고유값이 없다.
 
+적용 사례: [live-streaming-project](https://github.com/kimgyuhyun/live-streaming-project). 이슈 PR마다 `docs:` → `test:` → `feat:` → `refactor:` 단계 커밋이 남아 있다. 스킬 본문에 나오는 `#N`은 이 저장소의 이슈 번호다.
+
+## 지키는 규칙
+
+- **단계를 건너뛰지 않는다.** `/harness:tdd-loop`는 단계마다 사람의 승인을 받는다. `/harness:tdd-auto-loop`은 이슈 순서 문서의 `루프` 열이 `자율`인 이슈만 만들고, `승인`인 이슈는 사람 차례로 넘긴다.
+- **Red에서 실패를 눈으로 본다.** 실패하는 테스트를 먼저 쓰고, 시나리오 문장과 테스트 이름을 `scripts/check-scenarios.mjs`로 대조한다.
+- **Green은 테스트 파일을 고치지 않는다.** 끝날 때 `git diff`로 테스트 파일이 바뀌지 않았는지 기계로 확인한다. 막히면 같은 시도를 반복하지 않고 서로 다른 가설을 세워 원인을 찾는다(`skills/tdd-green/debugging.md`).
+- **구현한 agent와 다른 agent가 검증한다.** `harness:ac-verifier`가 AC 충족을, `harness:code-reviewer`가 테스트가 짚지 않은 결함을 본다. 리뷰가 낸 🔴 결함은 바로 고치지 않고 실패하는 테스트부터 써서 Red → Green으로 처리한다.
+- **전체 테스트는 PR 전에 한 번만 돈다.** 중간 단계는 이번 이슈의 테스트 파일만 돌린다. security-review가 전체 검증을 통과시키면 코드 지문을 남기고, create-pr은 지문이 같으면 다시 돌리지 않는다.
+- **자율 루프는 막히면 넘긴다.** 막힌 이슈는 이슈에 코멘트를 남기고 건너뛴다. 죽은 agent는 한 번만 다시 띄우고, 이슈 하나에 90분을 넘기면 사람에게 넘긴다.
+- **기획 문서는 맥락 없는 눈으로 확인한다.** feature-planner는 단계 2·3의 게이트 전에, 대화를 모르는 서브에이전트에게 문서만 읽혀 "이것만 보고 시작할 수 있는가"를 묻는다(`skills/feature-planner/builder-check.md`).
+- **위험한 명령은 실행 전에 막는다.** 훅이 프로젝트의 `blockedCommands`에 적힌 명령을 막는다. 측정 이슈처럼 본문을 읽어야 가릴 수 있는 명령은 검사 스크립트에 맡긴다(아래 `check`).
+
 ## 들어 있는 것
 
 | 스킬                        | 하는 일                                                  |
@@ -171,6 +184,17 @@ claude plugin install harness@tdd-harness
 - `unless` — 같은 세그먼트에 이게 있으면 통과. 없으면 `null`
 - `caseSensitive` — `true`면 대소문자를 가린다. `git branch -D`(강제 삭제)와 `-d`(병합된 것만 삭제)처럼 대소문자가 뜻을 가를 때만 쓴다. 없으면 `false`
 - `reason` — 막혔을 때 에이전트가 읽는 문장. 왜 막는지를 쓴다
+- `check` — 패턴만으로 가릴 수 없는 명령을 검사할 셸 명령. 패턴이 맞으면 명령 전체를 표준 입력으로 넘기고, 0으로 끝나면 통과, 아니면(15초 안에 못 끝난 경우 포함) 그 출력과 함께 막는다. 없으면 패턴이 맞는 순간 막는다
+
+```json
+{
+  "pattern": "\\bgh\\b.*\\bissue\\s+create\\b",
+  "check": "node C:/tdd-harness/skills/load-test/scripts/perf-guard.mjs issue-check",
+  "reason": "측정 관련 이슈는 \"## 측정 설계\" 칸이나 첫 줄 \"ADR 변경:\"이 있어야 연다"
+}
+```
+
+load-test 스킬을 쓰는 프로젝트는 이 규칙과 함께 `verify`에 `node …/perf-guard.mjs lint`를 더한다. 자세한 배선은 `skills/load-test/SKILL.md`의 "프로젝트에 거는 방법" 절이다.
 
 앵커를 쓰지 않는 이유가 있다. `^docker`처럼 줄 머리에 걸면 `sudo docker`, `& docker`, `/usr/bin/docker`, `env A=1 docker`가 전부 통과한다. 훅은 명령을 세그먼트로 쪼개고(`;` `&&` `||` `|` 줄바꿈), 래퍼(`sudo`·`env`·`VAR=1`·`time`·괄호·따옴표 친 절대 경로)를 벗긴 뒤에 찾는다. 공백이 든 따옴표 인자와 heredoc·PowerShell here-string 본문은 사람이 읽는 텍스트로 보고 빼므로 커밋 메시지에 명령 이름이 들어가도 막히지 않는다. 단 셸이 그걸 코드로 받으면 빼지 않는다 — `sh -c "…"`·`pwsh -Command "…"`·`cmd /c "…"`(셸이 `timeout`·`docker compose exec` 뒤에 와도, `.exe`·경로가 붙어도), `… | sh`, `bash <<EOF`. `node -e`·`python -c`처럼 다른 언어로 감싼 명령은 보지 못한다.
 
