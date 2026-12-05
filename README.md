@@ -8,6 +8,7 @@
 
 ## 지키는 규칙
 
+- **손대기 전에 경로를 정한다.** `harness:triage`가 변경 요청을 경량 변경·가벼운 이슈·기획 3단계로 나누고 루프를 정한다. 자율 루프는 이슈의 "건드리는 것" 밖으로 나가면 멈추고, code-reviewer가 diff와 대조한다.
 - **단계를 건너뛰지 않는다.** `/harness:tdd-loop`는 단계마다 사람의 승인을 받는다. `/harness:tdd-auto-loop`은 이슈 순서 문서의 `루프` 열이 `자율`인 이슈만 만들고, `승인`인 이슈는 사람 차례로 넘긴다.
 - **Red에서 실패를 눈으로 본다.** 실패하는 테스트를 먼저 쓰고, 시나리오 문장과 테스트 이름을 `scripts/check-scenarios.mjs`로 대조한다.
 - **Green은 테스트 파일을 고치지 않는다.** 끝날 때 `git diff`로 테스트 파일이 바뀌지 않았는지 기계로 확인한다. 막히면 같은 시도를 반복하지 않고 서로 다른 가설을 세워 원인을 찾는다(`skills/tdd-green/debugging.md`).
@@ -21,6 +22,7 @@
 
 | 스킬                        | 하는 일                                                  |
 | --------------------------- | -------------------------------------------------------- |
+| `/harness:triage`           | 변경 요청의 경로(경량 변경·가벼운 이슈·기획 3단계)와 루프(승인·자율)를 정한다 |
 | `/harness:feature-planner`  | 아이디어 → 확정 사양 → PRD·ADR → GitHub 이슈             |
 | `/harness:test-scenarios`   | 이슈 하나의 시그니처를 확정하고 시나리오를 뽑는다        |
 | `/harness:tdd-red`          | 시나리오를 실패하는 테스트로 옮기고 빨간불을 확인한다    |
@@ -86,7 +88,7 @@ claude plugin install harness@tdd-harness
 
 | 무엇 | Claude Code | Codex |
 | --- | --- | --- |
-| 스킬 | `~/.claude/skills/harness` 정션 → 이 저장소 | `~/.agents/skills/{스킬}` 정션 11개 → `skills/{스킬}` (아래 2) |
+| 스킬 | `~/.claude/skills/harness` 정션 → 이 저장소 | `~/.agents/skills/{스킬}` 정션 12개 → `skills/{스킬}` (아래 2) |
 | 훅 배선 | `hooks/hooks.json` (`${CLAUDE_PLUGIN_ROOT}`) | 사용자 훅 `~/.codex/hooks.json` (아래 4) |
 | 에이전트 | `agents/*.md` (본문) | `agents/*.toml` (md를 읽으라는 껍데기) |
 
@@ -259,6 +261,7 @@ expect(...).rejects.toThrow()
 - `/harness:tdd-auto-loop`은 **스킬을 부르는 것이 곧 승인이다.** 브랜치 생성·커밋·push·PR 생성·이슈 코멘트가 승인 범위 안이다.
 - 자율 루프에서는 단계마다 커밋한다. 마지막에 한 번만 커밋하지 않는다.
 - 승인 범위 밖(강제 푸시, 삭제, 이력 조작, PRD 기술 결정에 없는 의존성 추가, 외부 서비스 실호출)은 SKIP한다.
+- 코드를 바꾸는 요청을 받으면 손대기 전에 `harness:triage`로 경로(경량 변경·가벼운 이슈·기획)와 루프를 정한다. 규칙은 그 스킬에만 있다. 프로젝트의 트래픽 경로와 장치는 `{conventions}`의 `## 트래픽 경로와 장치` 절에 둔다.
 ```
 
 ### 4. 프로젝트 훅 — timeout과 경로
