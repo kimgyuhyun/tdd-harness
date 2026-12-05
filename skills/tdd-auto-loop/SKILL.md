@@ -270,6 +270,8 @@ docker info > /dev/null 2>&1
 | 경계  | 확인                                      | 어긋나면               |
 | ----- | ----------------------------------------- | ---------------------- |
 | 1 → 2 | 시나리오가 AC를 전부 덮었는가             | `ac_not_covered`       |
+| 1 → 2 | 시그니처가 이슈의 ## 건드리는 것·멈춤 조건 안에 있는가 | `outside_touch_list` · `hot_path_touched` |
+| 3     | 구현 중에 목록 밖·멈춤 조건·기존 테스트 기대값 변경이 필요해지지 않았는가 | `outside_touch_list` · `hot_path_touched` · `test_expectation_changed` |
 | 2 → 3 | `check-scenarios.mjs`가 0으로 끝나는가    | 1이면 `collect_mismatch`, 2면 `scenario_check_error` |
 | 2 → 3 | **기존 구현 선언 밖에서, 1회 수정 뒤에도 Red에서 통과한 테스트가 0개인가** | `red_has_passing_test` |
 | 4     | 1회 자동 메우기 뒤에 AC가 전부 ✅인가 (⚠️ 부분 충족도 갭이다) | `ac_gap`               |
@@ -332,6 +334,8 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 
 agent가 돌려주는 JSON의 스키마와 각 키의 뜻은 `${CLAUDE_PLUGIN_ROOT}/skills/tdd-auto-loop/report.md`의 "반환 JSON"에 있다. 판정은 아래 표로 한다.
 
+범위 대조는 `git show {branch}:{scenariosDir}/issue-{N}.md`에서 `### 범위 대조` 절을 읽어 본다. 메인이 직접 본다 — agent의 보고로 판정하지 않는다(시나리오 수 대조와 같은 이유).
+
 | 조건                                   | 사유 코드          |
 | -------------------------------------- | ------------------ |
 | `status == "SKIP"`                     | agent가 보고한 사유 |
@@ -343,6 +347,10 @@ agent가 돌려주는 JSON의 스키마와 각 키의 뜻은 `${CLAUDE_PLUGIN_RO
 | `check-scenarios.mjs` 종료 코드 2      | `scenario_check_error` |
 | `tests_failed > 0`                     | `tests_failing`    |
 | `blocking`이 비어있지 않음             | `security_blocking` |
+| `### 범위 대조`에 `- ❌ 목록 밖` 줄     | `outside_touch_list` |
+| `### 범위 대조`에 `- ❌ 멈춤 조건` 줄   | `hot_path_touched` |
+| `### 범위 대조`에 `- ❌ 기존 테스트 기대값` 줄 | `test_expectation_changed` |
+| `## 코드 리뷰`는 있는데 `### 범위 대조`가 없음 | `scope_check_missing` |
 | `pr_url`이 없음 (PR agent 뒤에 본다)   | PR agent의 `reason`, 없으면 `push_failed` |
 
 `pr_url`을 뺀 나머지 줄은 **PR agent를 띄우기 전에** 본다. 하나라도 걸리면 PR agent를 띄우지 않는다.
