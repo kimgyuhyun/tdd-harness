@@ -26,7 +26,7 @@ tools: Read, Edit, Write, Glob, Grep, Bash, Agent, Monitor
 
 | 이런 작업이면 | 이 파일을 읽고 따른다 |
 | --- | --- |
-| 동시성·중복 요청 방어 | C:\dev-standards\skills\defect-repro\SKILL.md |
+| 부하 측정(k6) | C:\tdd-harness\skills\load-test\SKILL.md |
 ```
 
 - 목록이 있으면 해당 작업을 시작하기 전에 그 `SKILL.md`를 경로로 읽고 따른다

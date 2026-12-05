@@ -18,6 +18,7 @@
 | `/harness:create-pr`        | 검증 → push → PR                                         |
 | `/harness:tdd-loop`         | 위 7단계를 순서대로. 각 스킬의 승인 게이트는 살아 있다   |
 | `/harness:tdd-auto-loop`    | 묻지 않고 이슈를 연달아 만든다. **명시 호출만 가능**     |
+| `/harness:load-test`        | 부하 측정 설계·실행. `scripts/perf-guard.mjs`가 측정 전 점검·lint·이슈 검사를 맡는다 |
 
 | 그 외                       | 하는 일                                                  |
 | --------------------------- | -------------------------------------------------------- |
@@ -72,7 +73,7 @@ claude plugin install harness@tdd-harness
 
 | 무엇 | Claude Code | Codex |
 | --- | --- | --- |
-| 스킬 | `~/.claude/skills/harness` 정션 → 이 저장소 | `~/.agents/skills/{스킬}` 정션 10개 → `skills/{스킬}` (아래 2) |
+| 스킬 | `~/.claude/skills/harness` 정션 → 이 저장소 | `~/.agents/skills/{스킬}` 정션 11개 → `skills/{스킬}` (아래 2) |
 | 훅 배선 | `hooks/hooks.json` (`${CLAUDE_PLUGIN_ROOT}`) | 사용자 훅 `~/.codex/hooks.json` (아래 4) |
 | 에이전트 | `agents/*.md` (본문) | `agents/*.toml` (md를 읽으라는 껍데기) |
 
