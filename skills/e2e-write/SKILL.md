@@ -1,6 +1,7 @@
 ---
 name: e2e-write
 description: PRD의 사용자 스토리를 Playwright E2E 테스트로 옮긴다. 브라우저를 실제로 띄워 사용자가 하는 행동만 검증하며, 경계값·에러 코드처럼 단위 테스트가 이미 잡는 것은 중복하지 않는다. 도메인당 굵은 시나리오 3~5개만 쓴다. 사용자가 "/harness:e2e-write auth-member", "E2E 짜줘", "브라우저 테스트", "Playwright 테스트 만들어줘", "사용자 흐름 끝까지 테스트", "전체 시나리오 검증"이라고 하거나, 단위 테스트는 통과하는데 화면에서 흐름이 이어지는지 확인하고 싶을 때 반드시 사용한다.
+disable-model-invocation: true
 ---
 
 # E2E 테스트 작성

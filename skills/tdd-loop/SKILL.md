@@ -1,6 +1,7 @@
 ---
 name: tdd-loop
 description: 이슈 하나를 TDD 풀 사이클 7단계로 끝까지 진행하는 컨테이너. test-scenarios → tdd-red → tdd-green → ac-verifier·code-reviewer → tdd-refactor → security-review → create-pr를 순서대로 진행하며, 각 스킬 안의 승인 게이트는 그대로 살아 있다. 1~6단계는 도구를 줄인 작업 agent가 하고, 게이트는 메인이 사람에게 그대로 전달한다. 컨테이너는 순서·사전 점검·전달만 책임진다. 사용자가 "/harness:tdd-loop 12", "이슈 12번 처음부터 끝까지", "12번 풀 사이클", "이슈 하나 통째로 진행", "TDD 루프 돌려줘"라고 하거나, 이슈 번호만 주면서 "이거 해줘"라고 할 때 사용한다.
+disable-model-invocation: true
 ---
 
 # TDD 루프 — 이슈 하나를 끝까지

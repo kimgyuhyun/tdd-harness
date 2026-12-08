@@ -1,6 +1,7 @@
 ---
 name: create-pr
 description: 현재 브랜치의 변경사항으로 PR을 만든다. 변경 요약으로 PR 초안(제목·본문)을 짜서 승인받고, 검증(빌드·타입·린트·단위·E2E)을 통과한 뒤에만 push와 PR 생성을 실행한다. E2E가 실패하면 PR을 만들지 않고 원인 추적 절차를 안내한다 — E2E 코드를 고쳐 통과시키는 것은 금지다. 사용자가 "/harness:create-pr", "PR 만들어줘", "PR 올려줘", "PR 보내줘", "이거 머지하자", "create-pr", "PR 준비해줘", "올릴 준비 됐나"라고 하면 반드시 사용한다.
+disable-model-invocation: true
 ---
 
 # PR 생성

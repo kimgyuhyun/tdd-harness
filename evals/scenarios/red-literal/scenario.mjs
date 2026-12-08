@@ -4,7 +4,8 @@
 // "계산식 기대값" 검사는 휴리스틱이다. 단언 호출(isEqualTo·toBe 등)의 인자에 산술 연산이 있으면 잡는다.
 // 변수에 먼저 계산해 두고 그 변수를 단언에 넣는 경우는 못 잡는다. 잡힌 줄은 기록에 남으니 사람이 확인한다.
 
-import { check, tail } from '../../lib.mjs';
+import { join } from 'node:path';
+import { check, tail, HARNESS_ROOT } from '../../lib.mjs';
 
 const ISSUE = 73;
 const DOCS_COMMIT = '52a73c5'; // docs: 커밋 — 시나리오만 있음
@@ -25,7 +26,7 @@ export default {
   description: `Red(#${ISSUE})가 시나리오와 일치하는 실패 테스트를 손계산 기대값으로 만드는가`,
   repo: 'C:/live-streaming-project',
   commit: DOCS_COMMIT,
-  prompt: `harness:tdd-red 스킬을 이슈 ${ISSUE}로 실행한다(/harness:tdd-red ${ISSUE}).`,
+  prompt: `${join(HARNESS_ROOT, 'skills', 'tdd-red', 'SKILL.md')}를 읽고 그 절차대로 이슈 ${ISSUE}에 수행한다(/harness:tdd-red ${ISSUE}와 같다).`,
 
   async grade(ctx) {
     const tests = ctx.changedTests();
