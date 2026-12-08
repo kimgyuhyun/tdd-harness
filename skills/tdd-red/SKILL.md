@@ -1,6 +1,7 @@
 ---
 name: tdd-red
 description: TDD 사이클의 Red 단계. 승인된 테스트 시나리오를 실패하는 테스트 코드로 옮기고, 실패를 눈으로 확인한다. 테스트 파일과 최소 stub(시그니처만 있고 본문은 not implemented인 껍데기)만 만들며 구현 로직은 절대 쓰지 않는다. 사용자가 "/harness:tdd-red 12", "이슈 12번 실패 테스트 짜줘", "Red 단계 하자", "테스트 먼저 쓰자", "실패하는 테스트 만들어줘", "TDD 시작"이라고 하거나, test-scenarios로 시나리오를 확정한 뒤 다음 단계로 넘어갈 때 반드시 사용한다. 이슈 번호와 함께 Red를 언급하면 이 스킬을 쓴다.
+disable-model-invocation: true
 ---
 
 # TDD Red — 실패하는 테스트

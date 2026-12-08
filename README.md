@@ -359,6 +359,7 @@ claude plugin validate .
 - **스킬** — 첫 단계에서 멈추고 설정을 만들자고 안내한다. 추측해서 진행하지 않는다
 - **훅** — 조용히 통과한다(종료 코드 0, 출력 없음). 남의 프로젝트의 명령을 막지 않는다
 - **`/harness:tdd-auto-loop`** — `disable-model-invocation: true`라 내가 직접 부르기 전에는 목록에도 안 뜬다
+- **루프 단계 스킬**(`test-scenarios`·`tdd-red`·`tdd-green`·`tdd-refactor`·`security-review`·`create-pr`·`e2e-write`)과 **`tdd-loop`**도 `disable-model-invocation: true`다. 설명이 대화 시작 컨텍스트에 실리지 않는다. 루프의 작업 agent는 단계 스킬을 `SKILL.md` 경로로 읽으므로 영향이 없고, 단계 하나만 돌릴 때는 `/harness:tdd-red 12`처럼 직접 부른다. 모델이 스스로 부르는 `triage`·`feature-planner`·`load-test`만 목록에 남는다
 
 즉 **하네스를 쓰기로 한 프로젝트에만 켜진다.** 설정 파일 하나가 스위치다.
 
