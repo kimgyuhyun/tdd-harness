@@ -1,6 +1,6 @@
 # harness — TDD 이슈 사이클 하네스
 
-이슈 하나를 **시나리오 → Red → Green → AC 검증 → Refactor → 보안 점검 → PR**로 끝내는 Claude Code 플러그인이다.
+이슈 하나를 **시나리오 → Red → Green → AC 검증·코드 리뷰 → Refactor → 보안 점검 → PR**로 끝내는 Claude Code 플러그인이다.
 
 프로젝트마다 다른 값(문서 경로, 테스트 명령, 브랜치 규칙)은 전부 그 프로젝트의 `.claude/harness.json`에서 읽는다. 스킬 본문에는 프로젝트 고유값이 없다.
 
@@ -31,7 +31,7 @@
 | `/harness:security-review`  | 타입·보안을 3분류하고 🔴만 고친다                        |
 | `/harness:e2e-write`        | 사용자 스토리를 Playwright 시나리오로                    |
 | `/harness:create-pr`        | 검증 → push → PR                                         |
-| `/harness:tdd-loop`         | 위 7단계를 순서대로. 각 스킬의 승인 게이트는 살아 있다   |
+| `/harness:tdd-loop`         | 시나리오 → Red → Green → AC 검증·코드 리뷰 → Refactor → 보안 점검 → PR 7단계를 순서대로. 각 스킬의 승인 게이트는 살아 있다 |
 | `/harness:tdd-auto-loop`    | 묻지 않고 이슈를 연달아 만든다. **명시 호출만 가능**     |
 | `/harness:load-test`        | 부하 측정 설계·실행. `scripts/perf-guard.mjs`가 측정 전 점검·lint·이슈 검사를 맡는다 |
 
@@ -40,7 +40,7 @@
 | `harness:ac-verifier` 에이전트 | Green 뒤에 AC 충족을 독립 검증한다. 구현자가 아닌 다른 눈 |
 | `harness:code-reviewer` 에이전트 | AC 검증 뒤에 운영 코드 변경을 독립 리뷰한다. 🔴 결함은 시나리오로 Red→Green, 🟡 구조는 Refactor 후보 |
 | `harness:issue-worker` 에이전트 | 두 루프의 작업 agent. 도구를 꼭 필요한 것만 받아 매 턴 기본 컨텍스트가 작다. 스킬은 `SKILL.md`를 경로로 읽는다 |
-| `hooks/block-commands.mjs`  | `blockedCommands`에 적힌 명령을 PreToolUse에서 막는다     |
+| `hooks/block-commands.mjs`  | `blockedCommands`에 적힌 명령을 PreToolUse에서 막는다. Claude Code에서는 Bash·PowerShell 도구를 둘 다 본다 |
 | `scripts/check-scenarios.mjs` | 시나리오 문장 ↔ 더한 테스트 이름을 기계로 대조한다       |
 | `evals/run.mjs` | 규칙이 실제 실행에서 지켜지는지 과거 이슈로 여러 번 돌려 채점한다. 루프와 따로 돈다 |
 
@@ -301,7 +301,7 @@ process.chdir(input.cwd || process.env.CLAUDE_PROJECT_DIR);
 echo '{"tool_name":"Bash","cwd":".","tool_input":{"command":"pnpm db:migrate"}}' | node ~/.claude/skills/harness/hooks/block-commands.mjs
 ```
 
-경로는 플러그인을 둔 곳이다(설치 방법 1 기준). 예시 설정을 그대로 썼다면 막혀야 한다.
+경로는 플러그인을 둔 곳이다(설치 방법 1 기준). 예시 설정을 그대로 썼다면 막혀야 한다. PowerShell 도구로 치는 명령은 `"tool_name":"PowerShell"`로 넣어 같은 방법으로 확인한다.
 
 막히면 `permissionDecision":"deny"`가 든 JSON이 나온다. 통과하면 아무것도 안 나온다. **둘 다 종료 코드는 0이다** — 훅이 죽어서 통과한 것과 판정해서 통과한 것을 섞지 않으려고 출력으로만 구분한다.
 
