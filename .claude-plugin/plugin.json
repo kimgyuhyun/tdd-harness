@@ -1,5 +1,5 @@
 {
   "name": "harness",
-  "description": "이슈 하나를 시나리오·Red·Green·AC검증·Refactor·보안점검·PR로 끝내는 TDD 하네스",
+  "description": "이슈 하나를 시나리오·Red·Green·AC검증·코드리뷰·Refactor·보안점검·PR로 끝내는 TDD 하네스",
   "author": { "name": "kimgyuhyun" }
 }
