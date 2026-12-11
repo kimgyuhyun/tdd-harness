@@ -1,0 +1,80 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { extname, join, relative, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const rules = [
+  {
+    id: 'financial-invariants',
+    canonical: 'agents/code-reviewer.md',
+    phrases: [
+      '불변식이 깨지는 경로는 드물어도 🔴',
+      '경로가 PR 리뷰 중 원장 2줄로 재현됐다',
+    ],
+  },
+  {
+    id: 'decision-boundaries',
+    canonical: 'skills/test-scenarios/SKILL.md',
+    phrases: [
+      'X 직전·정확히 X·X 이후',
+      '그 시나리오의 값이 경계에 붙어 있어야 한다',
+    ],
+  },
+  {
+    id: 'passing-red-tests',
+    canonical: 'skills/tdd-red/SKILL.md',
+    phrases: [
+      '원인을 찾아 테스트를 딱 한 번 고친다',
+      '선언은 결과를 보기 전에 해야 의미가 있다',
+    ],
+  },
+  {
+    id: 'unresolved-architecture-decisions-agent',
+    canonical: 'skills/tdd-auto-loop/prompts.md',
+    phrases: [
+      '결정이 필요하면 먼저 문서를 뒤져라',
+      '추측하면 나중에 뜯을 구조 결정이면 SKIP',
+    ],
+  },
+  {
+    id: 'unresolved-architecture-decisions-main',
+    canonical: 'skills/tdd-auto-loop/SKILL.md',
+    phrases: [
+      '막힌 ADR을 한 번에 모아',
+    ],
+  },
+  {
+    id: 'automatic-loop-authorization',
+    canonical: 'skills/tdd-auto-loop/prompts.md',
+    phrases: [
+      '강제 푸시, 삭제, 이력 조작',
+      'PRD 기술 결정에 없는 의존성 추가, 외부 서비스 실호출',
+    ],
+  },
+]
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const files = ['skills', 'agents'].flatMap((dir) => {
+  const extensions = dir === 'skills' ? ['.md'] : ['.md', '.toml']
+  return readdirSync(join(root, dir), { recursive: dir === 'skills', withFileTypes: true })
+    .filter((entry) => entry.isFile() && extensions.includes(extname(entry.name)))
+    .map((entry) => join(entry.parentPath, entry.name))
+})
+const documents = new Map(files.sort().map((file) => [
+  relative(root, file).split(sep).join('/'),
+  readFileSync(file, 'utf8'),
+]))
+
+for (const { id, canonical, phrases } of rules) {
+  test(id, () => {
+    assert.ok(documents.has(canonical), '정본 파일 없음 — ' + canonical)
+    for (const phrase of phrases) {
+      assert.ok(documents.get(canonical).includes(phrase), canonical + '에 정본 문구 없음 — ' + phrase)
+      const duplicates = [...documents]
+        .filter(([file, content]) => file !== canonical && content.includes(phrase))
+        .map(([file]) => file)
+      assert.equal(duplicates.length, 0, duplicates.join(', ') + '에 정본 문구가 중복됨 — ' + phrase + ' (정본 ' + canonical + ')')
+    }
+  })
+}
