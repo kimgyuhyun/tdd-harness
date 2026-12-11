@@ -14,6 +14,15 @@ const rules = [
     ],
   },
   {
+    id: 'yellow-decisions',
+    canonical: 'agents/code-reviewer.md',
+    phrases: [
+      '시나리오 문서 맨 아래의 `## 🟡 처리`에 각 🟡의 출처와 결정을 한 줄씩 적는다',
+      '- 코드 리뷰 🟡 2: 버림 — {이유 한 줄}',
+      '항목마다 장부 한 줄을 쓴다',
+    ],
+  },
+  {
     id: 'decision-boundaries',
     canonical: 'skills/test-scenarios/SKILL.md',
     phrases: [

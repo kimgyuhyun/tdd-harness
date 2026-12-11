@@ -156,6 +156,7 @@ claude plugin install harness@tdd-harness
 | `glossary`           | 용어 사전 문서. 없으면 `""`                                  |
 | `conventions`        | 계층별 참조 파일·네이밍·테스트 컨벤션이 적힌 문서 (보통 `CLAUDE.md`) |
 | `securityExceptions` | 보안 예외 대장. 없으면 `""`                                  |
+| `yellowLedger`       | 🟡 장부의 프로젝트 상대 경로. 미설정 프로젝트는 고침·버림으로 처리한다 |
 | `designTokens`       | 색·간격 토큰 파일. 화면이 없는 프로젝트면 `""`               |
 | `baseBranch`         | 기본 브랜치. 이슈 브랜치를 따고 PR을 보내는 곳. 없으면 `main`. 스킬 본문의 `main`은 전부 이 값으로 읽는다 |
 | `branch`             | 브랜치 이름 규칙. `{domain}`·`{N}`을 채워 쓴다               |
