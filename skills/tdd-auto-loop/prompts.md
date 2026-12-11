@@ -67,7 +67,7 @@ Agent 도구의 `subagent_type`은 **범위 이름 `harness:issue-worker`**다. 
      - 결함이 아니라고 판단해 넘기기, 범위 밖으로 인정하기는 하지 마라. 그건 사람의 결정이다.
      ⚪는 남기기만 한다.
   5. ## 코드 리뷰 절 요약 줄(🔴 N / 🟡 N / ⚪ N)의 🟡 숫자로 Refactor를 결정한다.
-     - 0개면 tdd-refactor SKILL.md를 읽지 말고, 시나리오 문서에 "## Refactor — 생략 (리뷰 🟡 0)" 한 줄만 남긴다.
+     - 0개면 tdd-refactor SKILL.md를 읽지 말고, 시나리오 문서에 "## 리팩터" 절을 만들고 그 아래에 "생략 — 리뷰 🟡 0" 한 줄만 남긴다.
        반환 JSON의 refactor는 skipped_no_yellow다.
      - 1개 이상이면 {하네스 루트}/skills/tdd-refactor/SKILL.md를 수행한다. 반환 JSON의 refactor는 done이다.
   6. 이번 이슈의 코드 변경을 커밋한 상태에서 `node "{하네스 루트}/scripts/auto-loop.mjs" security-scope {N}`을 먼저 부른다.
