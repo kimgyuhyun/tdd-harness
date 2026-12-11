@@ -82,7 +82,7 @@ PRD: {prdDir}/{도메인}.md
 ```
 
 - `{buildOrder}` 표에 행을 더하고 `루프` 열을 4절로 채운다
-- 머지 뒤 관련 PRD의 기술 결정 표에 이 이슈에서 정한 것을 한 줄 더한다
+- PRD 반영은 create-pr의 「PRD 대조」가 PR 안에서 한다.
 - 예시 본문: live-streaming-project #113
 
 ## 4. 루프 — 승인과 자율
