@@ -1,13 +1,14 @@
 // auto-loop.mjs 순수 함수 확인. 실행: node --test C:/tdd-harness/scripts/auto-loop.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   parseBuildOrder, loopAction, nextRow, parsePrereq, decideBase, branchName, precheckReason, parseScope,
   judgeRows, judgePr, partialDecision, reasonTable, schemaBlock, schemaDiff, progressLine, loopReport,
-  parseScenarioOutput, extractJson, overTime, fillPrompt, skipComment, promptBlocks, TIME_BUDGET_MS,
+  parseScenarioOutput, extractJson, overTime, fillPrompt, skipComment, promptBlocks, TIME_BUDGET_MS, COMMANDS,
 } from './auto-loop.mjs'
 
 const REPORT_MD = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'tdd-auto-loop', 'report.md'), 'utf8')
@@ -251,8 +252,76 @@ test('skipComment: 진행 한 줄·사유 뜻·브랜치·stash·사람이 정�
   assert.doesNotMatch(skipComment({ issue: 6, status: 'SKIP', reason: 'no_prereq_field' }, CODES), /브랜치|stash|시나리오 대조/)
 })
 
-test('promptBlocks: prompts.md의 네 블록을 끝까지 읽는다(블록 안의 ## 줄에서 끊지 않는다)', () => {
+
+function issueCheckRun(t, entry = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-issue-check-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const c = { statePath: join(dir, 'state.json'), cfg: {}, meanings: CODES, schema: SCHEMA }
+  const e = { issue: 64, base: 'main', branch: 'feat/chat/issue-64', startedAt: Date.now(), precheck: 'precheck OK', attempts: 0, ...entry }
+  writeFileSync(c.statePath, JSON.stringify({ order: [64], issues: { 64: e } }))
+  const state = () => JSON.parse(readFileSync(c.statePath, 'utf8')).issues[64]
+  const judge = (result) => {
+    const path = join(dir, 'check.json')
+    writeFileSync(path, typeof result === 'string' ? result : JSON.stringify(result))
+    return COMMANDS.judge(c, [64], { check: path })
+  }
+  return { c, state, judge }
+}
+
+test('개발 전 이슈 검수: 판정 전에는 worker를 띄울 수 없고, 통과하면 주의할 점을 프롬프트에 붙인다', (t) => {
+  const { c, state, judge } = issueCheckRun(t)
+  assert.equal(COMMANDS.prompt(c, [64]).ok, false)
+  assert.equal(judge({ verdict: '통과', blocking: [], cautions: [] }).ok, false)
+  writeFileSync(c.statePath, JSON.stringify({ order: [64], issues: { 64: { ...state(), checkRequested: true } } }))
+  assert.equal(COMMANDS.prompt(c, [64]).ok, false)
+  const caution = 'AC 6은 메시지 목록을 직접 단언한다 ({branch} 치환 금지)'
+  assert.deepEqual(judge({ verdict: '통과', blocking: [], cautions: [caution] }), { ok: true, issue: 64, next: 'prompt' })
+  assert.equal(judge({ verdict: '멈춤', blocking: [{ question: '다시 검사할까?', location: '이슈 #64:AC' }], cautions: [] }).ok, false)
+  const p = COMMANDS.prompt(c, [64])
+  assert.equal(p.subagent_type, 'harness:issue-worker')
+  assert.ok(p.prompt.includes(caution))
+  assert.equal(p.attempt, 1)
+})
+
+test('개발 전 이슈 검수: 멈추면 질문과 위치를 모두 needs_decision에 남겨 SKIP 코멘트에 싣는다', (t) => {
+  const { c, state, judge } = issueCheckRun(t, { checkRequested: true })
+  const blocking = [
+    { question: '종료 안내를 누가 보는가?', location: '이슈 #64:AC 6' },
+    { question: '누가 방송 키를 지우는가?', location: 'docs/chat.md:기술 결정' },
+  ]
+  const result = judge({ verdict: '멈춤', blocking, cautions: [] })
+  assert.deepEqual(result, { ok: false, issue: 64, reason: 'issue_gap', next: 'finish' })
+  assert.equal(COMMANDS.prompt(c, [64]).ok, false)
+  assert.equal(state().attempts, 0)
+  const comment = skipComment({ ...state(), ...state().verdict }, CODES)
+  for (const { question, location } of blocking) {
+    assert.ok(comment.includes(question))
+    assert.ok(comment.includes(location))
+  }
+  assert.match(comment, /멈춘 단계: 개발 전 이슈 검수/)
+  assert.doesNotMatch(comment, /브랜치:/)
+})
+
+test('개발 전 이슈 검수: 결과 누락, 판정과 빈칸 불일치, 형식 또는 개수 초과는 재검수 없이 SKIP한다', (t) => {
+  const gap = { question: '종료 안내를 누가 보는가?', location: '이슈 #64:AC 6' }
+  for (const input of [
+    '',
+    { verdict: '통과', blocking: [gap], cautions: [] },
+    { verdict: '멈춤', blocking: [], cautions: [] },
+    { verdict: '멈춤', blocking: [{ ...gap, location: '' }], cautions: [] },
+    { verdict: '통과', blocking: [], cautions: Array(6).fill('주의') },
+    { verdict: '멈춤', blocking: Array(10).fill(gap), cautions: ['주의'] },
+  ]) {
+    const { c, judge } = issueCheckRun(t, { checkRequested: true })
+    assert.deepEqual(judge(input), { ok: false, issue: 64, reason: 'schema_violation', next: 'finish' })
+    assert.equal(judge({ verdict: '통과', blocking: [], cautions: [] }).ok, false)
+    assert.equal(COMMANDS.prompt(c, [64]).ok, false)
+  }
+})
+
+test('promptBlocks: prompts.md의 다섯 블록을 끝까지 읽는다(블록 안의 ## 줄에서 끊지 않는다)', () => {
   const p = promptBlocks(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'tdd-auto-loop', 'prompts.md'), 'utf8'))
+  assert.match(p.check, /기준 커밋: \{baseCommit\}/)
   assert.match(p.make, /^너는 이슈 \{N\}/)
   assert.match(p.make, /\{JSON 스키마\}$/)
   assert.match(p.make, /\{precheck 결과 한 줄[^}]*\}/)

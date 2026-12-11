@@ -1,0 +1,7 @@
+# Codex용 껍데기. 지시문 본문은 issue-checker.md 한 곳에만 둔다.
+name = "issue-checker"
+description = "자율 루프에서 구현 전에 이슈의 빈칸을 읽기 전용으로 검수하는 에이전트."
+model_reasoning_effort = "medium"
+developer_instructions = '''
+먼저 C:\tdd-harness\agents\issue-checker.md를 읽고 따른다.
+'''

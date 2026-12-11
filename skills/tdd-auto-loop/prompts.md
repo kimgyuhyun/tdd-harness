@@ -1,6 +1,18 @@
 # 자율 루프 — agent 프롬프트
 
-`SKILL.md`에서 뺀 절이다. `scripts/auto-loop.mjs`의 `prompt`·`pr-prompt`가 이 파일의 코드 블록을 읽어 프롬프트를 조립한다(블록 밖의 글은 사람이 읽는 설명이다). `{자율 모드 블록}`에는 아래 "자율 모드 지시문"을, `{JSON 스키마}`에는 `report.md`의 "반환 JSON"의 JSON 블록을 그대로 붙인다.
+`SKILL.md`에서 뺀 절이다. `scripts/auto-loop.mjs`의 `precheck`·`prompt`·`pr-prompt`가 이 파일의 코드 블록을 읽어 프롬프트를 조립한다(블록 밖의 글은 사람이 읽는 설명이다). `{자율 모드 블록}`에는 아래 "자율 모드 지시문"을, `{JSON 스키마}`에는 `report.md`의 "반환 JSON"의 JSON 블록을 그대로 붙인다.
+
+## 이슈 검수 agent
+
+precheck를 통과하면 메인이 새 `harness:issue-checker`를 이슈당 한 번 띄운다. 스크립트는 프롬프트 뒤에 이슈 본문을 붙인다.
+
+```
+구현 전에 이슈 #{N} "{제목}"을 검수한다. {하네스 루트}/agents/issue-checker.md 지시를 따른다.
+프로젝트 루트: {프로젝트 루트}
+기준 커밋: {baseCommit} ({base})
+확정 사양: {specDoc}
+프로젝트 규칙: {conventions}
+```
 
 ## 만드는 agent
 
@@ -129,7 +141,7 @@ PR에 필요한 것은 저장소에 다 있다 — git log {base}..{branch} 의 
 
 ## 자율 모드 지시문
 
-**모든 agent 프롬프트 끝에 그대로 붙인다.**
+**만드는 agent와 PR agent 프롬프트에 붙인다.**
 
 ```
 [자율 모드]
@@ -158,9 +170,10 @@ PR에 필요한 것은 저장소에 다 있다 — git log {base}..{branch} 의 
 **이슈 하나 안에서 역할을 나누지 않는다.** 한 agent가 시나리오부터 보안 점검까지 통째로 끝낸다.
 
 ```
-이슈 하나 = 만드는 agent 하나 (+ PR agent)
+이슈 하나 = 개발 전 검수 + 만드는 agent 하나 (+ PR agent)
 
   [메인] precheck
+  [이슈 검수 agent] 개발 전 검수 → 메인 스크립트 판정
   [만드는 agent] 1 시나리오 → 2 Red → 3 Green
                  → 4 AC검증·코드리뷰 → 5 Refactor → 6 보안
   [메인] 판정

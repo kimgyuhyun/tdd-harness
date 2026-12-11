@@ -6,16 +6,17 @@
 // 사용법 (하네스를 쓰는 프로젝트 루트에서. 출력은 언제나 JSON 한 줄)
 //   node auto-loop.mjs start [N]             워킹트리 확인 → {baseBranch} 최신화 → 이번 실행 상태를 새로 만든다
 //   node auto-loop.mjs next                  다음 이슈와 base. 만들지 않을 이슈면 사유
-//   node auto-loop.mjs precheck N            AC·워킹트리·브랜치·도커·gh 확인
+//   node auto-loop.mjs precheck N            AC·워킹트리·브랜치·도커·gh 확인 → 검수 agent 프롬프트
+//   node auto-loop.mjs judge N --check <파일> 검수 agent JSON 판정
 //   node auto-loop.mjs prompt N              만드는 agent 프롬프트. 다시 부르면 재시도(한 번까지)
 //   node auto-loop.mjs judge N --json <파일> 만드는 agent JSON 판정 (시나리오 대조·범위 대조 포함)
 //   node auto-loop.mjs pr-prompt N           PR agent 프롬프트. 다시 부르면 재시도(한 번까지)
 //   node auto-loop.mjs judge N --pr <파일>   PR agent JSON으로 판정을 마친다
 //   node auto-loop.mjs finish N [--reason 코드] [--note 문장]  남은 변경 stash, 진행 한 줄, 상태 기록, SKIP이면 코멘트 본문 파일
-//   (--json·--pr에 -를 주면 표준 입력에서 읽는다)
+//   (--check·--json·--pr에 -를 주면 표준 입력에서 읽는다)
 //   node auto-loop.mjs report                루프 리포트
 //
-// 사유 코드의 뜻과 반환 JSON 스키마는 skills/tdd-auto-loop/report.md 한 곳에만 있다. 이 스크립트는 그 파일을
+// 사유 코드의 뜻과 만드는 agent의 반환 JSON 스키마는 skills/tdd-auto-loop/report.md 한 곳에만 있다. 이 스크립트는 그 파일을
 // 읽어 쓰고, 여기서 내는 사유 코드가 그 표에 없으면 멈춘다(두 곳이 어긋나지 않게).
 // 에이전트 프롬프트 원문은 skills/tdd-auto-loop/prompts.md에서 읽어 채운다.
 //
@@ -303,7 +304,7 @@ export function skipComment(e, meanings = new Map(), stashed = false) {
   out.push(`- 사유: \`${e.reason}\` — ${meanings.get(e.reason) ?? '(report.md 사유 표에 없는 코드)'}`)
   if (e.agent?.stopped_at) out.push(`- 멈춘 단계: ${e.agent.stopped_at}`)
   if (e.verdict?.hits?.length > 1) out.push(`- 판정에 함께 걸린 줄: ${e.verdict.hits.map((h) => `\`${h}\``).join(', ')}`)
-  if (e.branch) out.push(`- 브랜치: \`${e.agent?.branch ?? e.branch}\` (base \`${e.base}\`). 브랜치와 커밋은 그대로 두었다`)
+  if (e.branch && (!e.checkRequested || e.attempts > 0)) out.push(`- 브랜치: \`${e.agent?.branch ?? e.branch}\` (base \`${e.base}\`). 브랜치와 커밋은 그대로 두었다`)
   if (stashed) out.push(`- 커밋하지 않은 변경은 stash \`harness: #${e.issue} 남은 변경\`에 있다 (\`git stash list\`)`)
   const d = e.agent?.needs_decision
   if (d) out.push(`- 사람이 정할 것 (${d.id}): ${d.question} — ${d.why}`)
@@ -369,7 +370,7 @@ export function promptBlocks(md) {
     if (!b) throw new Error(`prompts.md "${h}"에 프롬프트 블록이 없다`)
     return b
   }
-  return { make: need('## 만드는 agent'), pr: need('## PR agent'), auto: need('## 자율 모드 지시문'), retry: need('## 재시도 덧붙임') }
+  return { check: need('## 이슈 검수 agent'), make: need('## 만드는 agent'), pr: need('## PR agent'), auto: need('## 자율 모드 지시문'), retry: need('## 재시도 덧붙임') }
 }
 
 // ---------- 바깥 세계 (git·gh·docker) ----------
@@ -516,7 +517,7 @@ function cmdNext(c) {
 function precheck(c, e, retry) {
   const ghAuthed = run('gh', ['auth', 'status']).code === 0
   const body = ghAuthed ? ghIssue(e.issue, 'body').body : ''
-  return precheckReason({
+  const reason = precheckReason({
     ghAuthed,
     body,
     dirty: dirty(),
@@ -524,18 +525,27 @@ function precheck(c, e, retry) {
     retry,
     dockerOn: run('docker', ['info']).code === 0,
   })
+  return { reason, body }
 }
 
 function cmdPrecheck(c, [n]) {
   const s = loadState(c)
   const e = entryOf(s, n)
   if (!e.branch) return { ok: false, error: `#${n}은 만들 이슈가 아니다` }
-  // 재시도면 branch_exists를 보지 않는다. 보면 죽은 agent가 만든 브랜치 때문에 재시도가 아무것도 안 하고 끝난다
-  const reason = precheck(c, e, e.attempts >= 1)
-  if (reason) verdict(c, e, 'SKIP', reason)
-  else e.precheck = PRECHECK_LINE
+  if (e.checkRequested || e.verdict) return { ok: false, error: `#${n}은 이미 precheck를 마쳤다` }
+  const { reason, body } = precheck(c, e, false)
+  if (reason) {
+    verdict(c, e, 'SKIP', reason)
+    saveState(c, s)
+    return { ok: false, issue: e.issue, reason, next: 'finish' }
+  }
+  const baseCommit = git('rev-parse', '--verify', `${e.base}^{commit}`).trim()
+  const vars = { ...baseVars(c, e), '{baseCommit}': baseCommit, '{프로젝트 루트}': c.top }
+  const prompt = fillPrompt(promptParts().check, vars) + '\n\n--- 이슈 본문 ---\n' + body
+  e.precheck = PRECHECK_LINE
+  e.checkRequested = true
   saveState(c, s)
-  return reason ? { ok: false, issue: e.issue, reason, next: 'finish' } : { ok: true, issue: e.issue, line: PRECHECK_LINE, next: 'prompt' }
+  return { ok: true, issue: e.issue, line: PRECHECK_LINE, subagent_type: 'harness:issue-checker', prompt, next: 'judge --check' }
 }
 
 function stashLeftovers(n) {
@@ -557,6 +567,7 @@ function cmdPrompt(c, [n]) {
   const s = loadState(c)
   const e = entryOf(s, n)
   if (!e.precheck) return { ok: false, error: `#${n}은 precheck를 통과하지 않았다` }
+  if (!e.checkCautions || e.verdict) return { ok: false, error: `#${n}은 개발 전 이슈 검수를 통과하지 않았다` }
   const late = timeCheck(c, e)
   if (late) return saveState(c, s), late
   // agent가 죽으면 딱 한 번만 다시 띄운다. 두 번째로 죽으면 재시도하지 않고 사람에게 넘긴다
@@ -570,7 +581,7 @@ function cmdPrompt(c, [n]) {
   if (e.attempts === 1) {
     // 재시도 agent는 stash를 되살리지 않고 마지막 단계 커밋부터 다시 한다 — 반쯤 쓴 변경은 믿을 수 없다
     stashed = stashLeftovers(e.issue)
-    const reason = precheck(c, e, true)
+    const { reason } = precheck(c, e, true)
     if (reason) {
       verdict(c, e, 'SKIP', reason)
       saveState(c, s)
@@ -583,6 +594,10 @@ function cmdPrompt(c, [n]) {
   let prompt = fillPrompt(p.make, vars)
   if (e.attempts === 1) prompt += '\n\n' + fillPrompt(p.retry, vars)
   prompt = prompt.split('{JSON 스키마}').join(c.schema)
+  if (e.checkCautions.length) {
+    prompt += '\n\n개발 전 이슈 검수에서 남긴 주의할 점 (이슈 범위와 AC 안에서 반영한다):\n'
+      + e.checkCautions.map((caution) => `- ${caution}`).join('\n')
+  }
   e.attempts++
   saveState(c, s)
   return { ok: true, issue: e.issue, subagent_type: 'harness:issue-worker', attempt: e.attempts, stashed, prompt, next: 'judge' }
@@ -593,11 +608,54 @@ function runScenarioCheck(c, e, branch) {
   return { exit: r.code, output: (r.out + r.err).trim() }
 }
 
+function parseIssueCheck(text) {
+  let json
+  try {
+    json = extractJson(text)
+  } catch {
+    return null
+  }
+  const { verdict, blocking, cautions } = json
+  const line = (v) => typeof v === 'string' && v.trim() && !/[\r\n]/.test(v)
+  if (Object.keys(json).length !== 3 || !Array.isArray(blocking) || !Array.isArray(cautions)) return null
+  if (verdict !== (blocking.length ? '멈춤' : '통과') || cautions.length > 5 || blocking.length + cautions.length > 10) return null
+  if (!cautions.every(line) || !blocking.every((b) => line(b?.question) && line(b?.location) && /.+:.+/.test(b.location))) return null
+  return json
+}
+
+function judgeIssueCheck(c, s, e, file) {
+  if (!e.checkRequested || e.checkCautions || e.verdict) {
+    return { ok: false, error: `#${e.issue}은 개발 전 이슈 검수 결과를 받을 차례가 아니다` }
+  }
+  const late = timeCheck(c, e)
+  if (late) return saveState(c, s), late
+  const result = parseIssueCheck(readInput(file))
+  if (result?.verdict === '통과') {
+    e.checkCautions = result.cautions
+    saveState(c, s)
+    return { ok: true, issue: e.issue, next: 'prompt' }
+  }
+  const reason = result ? 'issue_gap' : 'schema_violation'
+  const note = result ? undefined : '개발 전 이슈 검수 결과가 없거나 형식이 어긋났다'
+  e.agent = { stopped_at: '개발 전 이슈 검수' }
+  if (result) {
+    e.agent.needs_decision = {
+      id: `ISSUE-GAP-${e.issue}`,
+      question: result.blocking.map(({ question, location }) => `${question} (${location})`).join(' / '),
+      why: '구현을 시작하려면 이슈의 결정을 보완해야 한다',
+    }
+  }
+  verdict(c, e, 'SKIP', reason, { note })
+  saveState(c, s)
+  return { ok: false, issue: e.issue, reason, next: 'finish' }
+}
+
 function cmdJudge(c, [n], opts) {
   const s = loadState(c)
   const e = entryOf(s, n)
+  if (opts.check) return judgeIssueCheck(c, s, e, opts.check)
   if (opts.pr) return judgePrStep(c, s, e, opts.pr)
-  if (!opts.json) return { ok: false, error: 'judge N --json <파일> 또는 --pr <파일>' }
+  if (!opts.json) return { ok: false, error: 'judge N --check <파일>, --json <파일> 또는 --pr <파일>' }
   const late = timeCheck(c, e)
   if (late) return saveState(c, s), late
   const json = extractJson(readInput(opts.json))

@@ -38,6 +38,7 @@
 | 그 외                       | 하는 일                                                  |
 | --------------------------- | -------------------------------------------------------- |
 | `harness:ac-verifier` 에이전트 | Green 뒤에 AC 충족을 독립 검증한다. 구현자가 아닌 다른 눈 |
+| `harness:issue-checker` 에이전트 | 자율 루프에서 구현 전에 이슈의 AC·범위·기술 결정·선행 결과물을 검수한다 |
 | `harness:code-reviewer` 에이전트 | AC 검증 뒤에 운영 코드 변경을 독립 리뷰한다. 🔴 결함은 시나리오로 Red→Green, 🟡 구조는 Refactor 후보 |
 | `harness:issue-worker` 에이전트 | 두 루프의 작업 agent. 도구를 꼭 필요한 것만 받아 매 턴 기본 컨텍스트가 작다. 스킬은 `SKILL.md`를 경로로 읽는다 |
 | `hooks/block-commands.mjs`  | `blockedCommands`에 적힌 명령을 PreToolUse에서 막는다. Claude Code에서는 Bash·PowerShell 도구를 둘 다 본다 |
@@ -104,7 +105,7 @@ claude plugin install harness@tdd-harness
    ```
 
    Codex에서는 스킬 이름에 `harness:`가 붙지 않는다(`tdd-auto-loop`). 스킬 목록 크기 제한(`[skills] max_context_tokens`)에 걸려 목록에 안 보여도 이름으로 부르면 된다. 스킬을 새로 추가하면 이 명령을 다시 돌린다(이미 있는 이름은 오류로 건너뛴다).
-3. 에이전트 폴더를 연결한다(관리자 권한 불필요). `~/.codex/agents`가 이미 있으면 그 안에 TOML 세 개를 복사한다.
+3. 에이전트 폴더를 연결한다(관리자 권한 불필요). `~/.codex/agents`가 이미 있으면 그 안에 `agents/*.toml`을 복사한다.
 
    ```powershell
    New-Item -ItemType Junction -Path $HOME\.codex\agents -Target C:\tdd-harness\agents
