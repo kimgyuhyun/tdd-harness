@@ -11,10 +11,12 @@
 ## 지키는 규칙
 
 - **손대기 전에 경로를 정한다.** `harness:triage`가 변경 요청을 경량 변경·가벼운 이슈·기획 3단계로 나누고 루프를 정한다. 자율 루프는 이슈의 "건드리는 것" 밖으로 나가면 멈추고, code-reviewer가 diff와 대조한다.
-- **단계를 건너뛰지 않는다.** `/harness:tdd-loop`는 단계마다 사람의 승인을 받는다. `/harness:tdd-auto-loop`은 이슈 순서 문서의 `루프` 열이 `자율`인 이슈만 만들고, `승인`인 이슈는 사람 차례로 넘긴다.
+- **단계 순서를 바꾸지 않는다.** `/harness:tdd-loop`는 단계마다 사람의 승인을 받는다. `/harness:tdd-auto-loop`은 이슈 순서 문서의 `루프` 열이 `자율`인 이슈만 만들고, `승인`인 이슈는 사람 차례로 넘긴다. 자율 루프는 구현 전에 `harness:issue-checker`가 이슈를 문서·코드와 대조하고, 리뷰 🟡가 0개면 Refactor를, diff가 의존성·설정·인증·로그를 건드리지 않으면 보안 스캔을 생략한다. 전체 검증과 코드 지문은 생략하지 않는다.
 - **Red에서 실패를 눈으로 본다.** 실패하는 테스트를 먼저 쓰고, 시나리오 문장과 테스트 이름을 `scripts/check-scenarios.mjs`로 대조한다.
 - **Green은 테스트 파일을 고치지 않는다.** 끝날 때 `git diff`로 테스트 파일이 바뀌지 않았는지 기계로 확인한다. 막히면 같은 시도를 반복하지 않고 서로 다른 가설을 세워 원인을 찾는다(`skills/tdd-green/debugging.md`).
-- **구현한 agent와 다른 agent가 검증한다.** `harness:ac-verifier`가 AC 충족을, `harness:code-reviewer`가 테스트가 짚지 않은 결함을 본다. 리뷰가 낸 🔴 결함은 바로 고치지 않고 실패하는 테스트부터 써서 Red → Green으로 처리한다.
+- **구현한 agent와 다른 agent가 검증한다.** `harness:ac-verifier`가 AC 충족을, `harness:code-reviewer`가 테스트가 짚지 않은 결함을 본다. 리뷰가 낸 🔴 결함은 바로 고치지 않고 실패하는 테스트부터 써서 Red → Green으로 처리한다. 🔴는 재현할 수 있다는 것만으로 매기지 않고, 정상 사용 흐름에서 겪는 등 영향 조건에 들 때만 매긴다(`agents/code-reviewer.md` 3절).
+- **권장 지적을 방치하지 않는다.** 코드 리뷰·보안 점검의 🟡는 하나씩 고침·버림(이유)·장부 중 하나로 정한다. 결정이 빠지면 `scripts/yellow-decisions.mjs`가 PR 단계로 넘기지 않는다. 장부는 프로젝트의 `yellowLedger` 파일이다.
+- **PRD를 PR 안에서 맞춘다.** create-pr은 PR 초안 전에 `scripts/prd-candidates.mjs`로 새 테이블·경로·패키지·의존성을 뽑아 PRD와 대조한다. 이번 이슈가 새로 정한 결정은 같은 PR의 `docs:` 커밋으로 PRD 「작은 결정」 표에 더한다.
 - **전체 테스트는 PR 전에 한 번만 돈다.** 중간 단계는 이번 이슈의 테스트 파일만 돌린다. security-review가 전체 검증을 통과시키면 코드 지문을 남기고, create-pr은 지문이 같으면 다시 돌리지 않는다.
 - **자율 루프는 막히면 넘긴다.** 막힌 이슈는 이슈에 코멘트를 남기고 건너뛴다. 죽은 agent는 한 번만 다시 띄우고, 이슈 하나에 90분을 넘기면 사람에게 넘긴다.
 - **기획 문서는 맥락 없는 눈으로 확인한다.** feature-planner는 단계 2·3의 게이트 전에, 대화를 모르는 서브에이전트에게 문서만 읽혀 "이것만 보고 시작할 수 있는가"를 묻는다(`skills/feature-planner/builder-check.md`).
@@ -32,9 +34,9 @@
 | `/harness:tdd-refactor`     | 초록불을 유지한 채 구조만 고친다                         |
 | `/harness:security-review`  | 타입·보안을 3분류하고 🔴만 고친다                        |
 | `/harness:e2e-write`        | 사용자 스토리를 Playwright 시나리오로                    |
-| `/harness:create-pr`        | 검증 → push → PR                                         |
+| `/harness:create-pr`        | PRD 대조 → 검증 → push → PR                              |
 | `/harness:tdd-loop`         | 시나리오 → Red → Green → AC 검증·코드 리뷰 → Refactor → 보안 점검 → PR 7단계를 순서대로. 각 스킬의 승인 게이트는 살아 있다 |
-| `/harness:tdd-auto-loop`    | 묻지 않고 이슈를 연달아 만든다. **명시 호출만 가능**     |
+| `/harness:tdd-auto-loop`    | 묻지 않고 이슈를 연달아 만든다. 조건에 맞으면 Refactor·보안 스캔을 생략하고, 막힌 이슈는 사유를 남기고 건너뛴다. **명시 호출만 가능** |
 | `/harness:load-test`        | 부하 측정 설계·실행. `scripts/perf-guard.mjs`가 측정 전 점검·lint·이슈 검사를 맡는다 |
 
 | 그 외                       | 하는 일                                                  |
@@ -44,8 +46,15 @@
 | `harness:code-reviewer` 에이전트 | AC 검증 뒤에 운영 코드 변경을 독립 리뷰한다. 🔴 결함은 시나리오로 Red→Green, 🟡 구조는 Refactor 후보 |
 | `harness:issue-worker` 에이전트 | 두 루프의 작업 agent. 도구를 꼭 필요한 것만 받아 매 턴 기본 컨텍스트가 작다. 스킬은 `SKILL.md`를 경로로 읽는다 |
 | `hooks/block-commands.mjs`  | `blockedCommands`에 적힌 명령을 PreToolUse에서 막는다. Claude Code에서는 Bash·PowerShell 도구를 둘 다 본다 |
-| `scripts/check-scenarios.mjs` | 시나리오 문장 ↔ 더한 테스트 이름을 기계로 대조한다       |
+| `scripts/check-scenarios.mjs` | 시나리오 문장 ↔ 더한 테스트 이름을 기계로 대조한다. `--collected`로 실제 수집된 테스트 수도 대조한다 |
+| `scripts/check-green-tests.mjs` | Green 단계에서 테스트 파일이 바뀌었는지 git으로 확인한다 |
+| `scripts/check-pr-ready.mjs` | PR 전에 기본 브랜치가 아닌지, 작업 트리가 깨끗한지 확인한다 |
+| `scripts/code-fingerprint.mjs` | 전체 검증을 돌린 코드의 지문을 남기고, PR 단계에서 같은 코드인지 대조한다 |
+| `scripts/yellow-decisions.mjs` | 리뷰·보안 점검의 🟡마다 결정(고침·버림·장부)이 있는지, 장부에 줄이 있는지 대조한다 |
+| `scripts/prd-candidates.mjs` | diff에서 PRD에 적힐 만한 결정 후보를 뽑아 PRD에 이름이 있는지 표시한다 |
+| `scripts/harness-health.mjs` | 지난 이슈 기록에서 하네스가 자주 막히는 곳을 집계한다. 필요할 때 직접 돌린다(아래 「하네스 점검」) |
 | `evals/run.mjs` | 규칙이 실제 실행에서 지켜지는지 과거 이슈로 여러 번 돌려 채점한다. 루프와 따로 돈다 |
+| `scripts/rules-single-source.test.mjs` · `stack-neutral.test.mjs` | 하네스 자체 테스트. 같은 규칙이 여러 문서에 복사되거나, 스킬·agent 문서에 특정 스택 이름이 섞이면 실패한다 |
 
 **스킬 이름에 `harness:` 접두사가 붙는다.** 그래서 같은 이름의 프로젝트 스킬(`/tdd-red` 등)이 있어도 서로 덮지 않고 둘 다 뜬다. 에이전트는 반대로 프로젝트/개인 쪽이 플러그인을 덮으므로, 스킬 안에서는 항상 범위 이름 `harness:ac-verifier`로 부른다.
 
