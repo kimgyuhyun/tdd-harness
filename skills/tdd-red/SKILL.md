@@ -23,13 +23,8 @@ disable-model-invocation: true
 
 ## 0. 설정을 읽는다
 
-```bash
-cat .claude/harness.json
-```
-
-이 파일이 프로젝트마다 다른 문서 경로와 실행 명령을 담는다. 아래에서 `{scenariosDir}`·`{test}`처럼 중괄호로 쓴 것은 전부 이 파일의 값이다. 기본 브랜치는 `{baseBranch}`다(없으면 `main`). 아래에서 `main`이라고 쓴 것은 전부 이 브랜치로 읽는다.
-
-**없으면 멈춘다.** 대신 만들어 주지 않고, 하네스 README의 예시를 보고 만들자고 안내한다. 값을 추측해서 진행하면 엉뚱한 경로에 문서를 쓰거나 없는 명령을 돌린다.
+프로젝트의 `.claude/harness.json`을 읽는다. `{키}`는 이 파일의 값이다. 공통 설정은 [하네스 README의 「프로젝트 설정」](../../README.md#프로젝트-설정--claudeharnessjson)을 따른다.
+본문의 `main`은 `{baseBranch}`로 읽는다. 값이 없으면 `main`이다.
 
 ---
 
