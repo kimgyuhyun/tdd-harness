@@ -133,14 +133,10 @@ closes #1
 
 **E2E만 돌리지 않는다.** 어차피 CI가 전부 볼 것이고, 여기서 잡으면 훨씬 빠르다.
 
-**security-review가 같은 코드로 통과시켰으면 다시 돌리지 않는다.** `{scenariosDir}/issue-{N}.md`의 `## 보안 점검` 절에 `코드 지문`이 있으면 security-review 8단계와 같은 명령으로 지금 지문을 구한다(시작 전 확인에서 커밋 안 된 변경이 없음을 봤으므로 HEAD의 코드다).
+이 단계에서 `{scenariosDir}/issue-{N}.md`의 `## 보안 점검` 절에 기록된 코드 지문이 있으면 `node "${CLAUDE_PLUGIN_ROOT}/scripts/code-fingerprint.mjs" <기록한 지문>`을 돌린다(Codex의 하네스 루트는 `C:/tdd-harness`). 검증한 코드와 같을 때만 전체 검증을 재사용하기 위한 대조다.
 
-```bash
-i=$(mktemp -u); GIT_INDEX_FILE=$i git add -A -- . ':!{scenariosDir}' && GIT_INDEX_FILE=$i git write-tree; rm -f "$i"
-```
-
-- **같으면** `{verify}`를 건너뛴다. "확인한 것"에 `빌드·타입·린트·단위 테스트 통과 (security-review 전체 검증, 코드 지문 {앞 7자})`로 적고 4번으로 간다
-- **다르거나 지문이 없으면** 아래대로 `{verify}`를 돌린다
+- **종료 코드 0이면** `{verify}`를 건너뛴다. "확인한 것"에 `빌드·타입·린트·단위 테스트 통과 (security-review 전체 검증, 코드 지문 {앞 7자})`로 적고 4번으로 간다
+- **종료 코드가 0이 아니거나 지문이 없으면** 아래대로 `{verify}`를 돌린다
 
 설정의 `{verify}` 명령을 돌린다. 빌드·타입 검사·린트·단위 테스트를 한 번에 묶은 값이다.
 
