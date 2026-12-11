@@ -138,3 +138,28 @@ test('코드 지문이 유효한 해시가 아니면 불일치와 구분한다',
   assert.equal(result.status, 2)
   assert.match(result.stderr, /지문/)
 })
+
+test('PR 사전 점검은 설정의 기본 브랜치를 먼저 판정한다', (t) => {
+  const { git, write, cli } = fixture(t, './check-pr-ready.mjs')
+  git('branch', '-m', 'trunk')
+  write('.claude/harness.json', JSON.stringify({ baseBranch: 'trunk' }))
+  write('untracked.txt', 'pending\n')
+  const onBase = cli()
+  assert.equal(onBase.status, 1, onBase.stderr)
+  assert.match(onBase.stdout, /^base_branch: trunk/)
+  git('switch', '-qc', 'feat/example')
+  const dirty = cli()
+  assert.equal(dirty.status, 1, dirty.stderr)
+  assert.match(dirty.stdout, /^dirty_worktree/)
+  assert.match(dirty.stdout, /untracked\.txt/)
+  git('add', '--all')
+  git('commit', '-qm', 'feat: finish fixture')
+  assert.equal(cli().status, 0)
+})
+
+test('PR 사전 점검은 baseBranch가 없으면 main을 쓴다', (t) => {
+  const { cli } = fixture(t, './check-pr-ready.mjs')
+  const result = cli()
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /^base_branch: main/)
+})
