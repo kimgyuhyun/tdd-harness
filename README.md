@@ -143,6 +143,10 @@ claude plugin install harness@tdd-harness
 
 `examples/harness.example.json`을 복사해서 값만 바꾸면 된다. pnpm 모노레포(Nest + Next + Prisma) 기준으로 채워 둔 것이라, 다른 구성이면 명령만 바꾸면 된다.
 
+스킬·agent 문서에는 규칙만 둔다. 스택별 이름·명령·예시는 `harness.json` 키나 `{conventions}`·`{glossary}`로 보낸다. 검사는 `scripts/stack-neutral.test.mjs`가 한다.
+
+E2E 스킬은 Playwright를 전제한다.
+
 ### 키
 
 | 키                   | 무엇                                                        |
