@@ -1,16 +1,18 @@
 // auto-loop.mjs 순수 함수 확인. 실행: node --test C:/tdd-harness/scripts/auto-loop.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  parseBuildOrder, loopAction, nextRow, parsePrereq, decideBase, branchName, precheckReason, parseScope,
+  parseBuildOrder, loopAction, nextRow, parsePrereq, decideBase, branchName, precheckReason, parseScope, parseReviewYellow,
   judgeRows, judgePr, partialDecision, reasonTable, schemaBlock, schemaDiff, progressLine, loopReport,
   parseScenarioOutput, extractJson, overTime, fillPrompt, skipComment, promptBlocks, TIME_BUDGET_MS, COMMANDS,
 } from './auto-loop.mjs'
 
+const CLI = join(dirname(fileURLToPath(import.meta.url)), 'auto-loop.mjs')
 const REPORT_MD = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'tdd-auto-loop', 'report.md'), 'utf8')
 const CODES = reasonTable(REPORT_MD)
 const SCHEMA = schemaBlock(REPORT_MD)
@@ -126,6 +128,27 @@ test('parseScope: ### 범위 대조 절의 ❌ 줄만 읽고, 목록 대조 안 
   assert.deepEqual(parseScope('### 범위 대조\n- ❌ 목록 밖: x\n\n## 코드 리뷰\n### 범위와 중단 조건\n'), { review: true, present: false }, '코드 리뷰 절 밖의 범위 대조는 세지 않는다')
 })
 
+for (const [issue, summary, yellow] of [
+  [120, '🔴 2 / 🟡 0 / ⚪ 0 · 범위 ❌ 0. 일반 날짜에서는 브라우저와 서버가 같은 기간 상한을 적용한다. SELECT가 인증된 회원의 채널을 한 번에 읽고 ISO 시각·수치만 CSV에 기록하는 흐름을 확인했다. 이전 조회 응답은 다음 조회 효과의 정리에서 취소되고, 콜백도 취소 상태를 검사한다.', 0],
+  [121, '🔴 1 / 🟡 0 / ⚪ 1 · 범위 ❌ 0.', 0],
+  [122, '- **요약** — 🔴 1 / 🟡 0 / ⚪ 0 · 범위 ❌ 0', 0],
+  [123, '🔴 1 / 🟡 1 / ⚪ 0 · 범위 ❌ 0', 1],
+]) {
+  test(`parseReviewYellow: #${issue} 리뷰 요약의 🟡를 읽는다`, () => {
+    assert.equal(parseReviewYellow(DOC(summary)), yellow)
+  })
+}
+
+test('parseReviewYellow: 요약 없이 결함 블록 제목만 있으면 null이다', () => {
+  assert.equal(parseReviewYellow('## 코드 리뷰\n### 🔴 1 — 결함'), null)
+})
+
+test('parseReviewYellow: 뒤의 보안 점검 절은 읽지 않는다', () => {
+  const doc = '## 코드 리뷰\n### 🔴 1 — 결함\n## 보안 점검\n즉시 수정 🔴 0건, 권장 수정 🟡 0건'
+  assert.equal(parseReviewYellow(doc), null)
+  assert.equal(parseReviewYellow(doc + '\n🔴 0 / 🟡 0 / ⚪ 0'), null)
+})
+
 const AGENT = JSON.parse(SCHEMA)
 const CLEAN = { scenarioExit: 0, scope: { review: true, present: true } }
 
@@ -154,6 +177,131 @@ test('judgeRows: 여러 줄에 걸리면 표 순서대로 모으고 첫 것이 �
   assert.deepEqual(judgeRows({ ...AGENT, ac_passed: false, ac_partial: 1 }, CLEAN), ['ac_gap'])
   assert.deepEqual(judgeRows(AGENT, { scenarioExit: 0, scope: { review: false, present: false } }), [])
   assert.deepEqual(judgeRows(AGENT, { scenarioExit: 0, scope: null }), [], '시나리오 문서를 못 읽으면 범위 줄은 건너뛴다(대조 스크립트가 2를 낸다)')
+})
+
+function loopFixture(t, baseFiles = {}) {
+  const cwd = mkdtempSync(join(tmpdir(), 'harness-auto-loop-'))
+  t.after(() => rmSync(cwd, { recursive: true }))
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  const write = (file, contents) => {
+    mkdirSync(join(cwd, dirname(file)), { recursive: true })
+    writeFileSync(join(cwd, file), contents)
+  }
+  const commit = () => {
+    git('add', '--all')
+    git('commit', '-qm', 'test: add fixture')
+  }
+  const cli = (args, input) => JSON.parse(execFileSync(process.execPath, [CLI, ...args], { cwd, input, encoding: 'utf8' }))
+
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.name', 'Harness Test')
+  git('config', 'user.email', 'harness@example.test')
+  git('config', 'commit.gpgsign', 'false')
+  git('config', 'core.autocrlf', 'false')
+  write('.claude/harness.json', JSON.stringify({ scenariosDir: 'scenarios' }))
+  for (const [file, contents] of Object.entries(baseFiles)) write(file, contents)
+  commit()
+  git('switch', '-qc', AGENT.branch)
+  write('.git/harness-auto-loop.json', JSON.stringify({
+    issues: { [AGENT.issue]: { issue: AGENT.issue, base: 'main', branch: AGENT.branch, startedAt: Date.now(), schemaRetries: 0 } },
+  }))
+  return { git, write, commit, cli }
+}
+
+function judgeFixture(t, { yellow = 0, summary } = {}) {
+  const fixture = loopFixture(t)
+  fixture.write('scenarios/issue-4.md', [
+    '## 테스트 시나리오',
+    '- [ ] [정상] `f` — should work',
+    '## AC 검증',
+    '- **요약** — `🔴 0 / 🟡 7 / ⚪ 0`',
+    '## 코드 리뷰',
+    '### 범위 대조',
+    '- ✅ 목록 일치',
+    summary ?? '- **요약** — `🔴 0 / 🟡 ' + yellow + ' / ⚪ 0 · 범위 ❌ 0`',
+  ].join('\n'))
+  fixture.write('feature.test.ts', "test('should work', () => {})\n")
+  const judge = (report) => {
+    fixture.commit()
+    fixture.git('switch', '-q', 'main')
+    return fixture.cli(['judge', String(AGENT.issue), '--json', '-'], JSON.stringify({
+      ...AGENT, scenario_count: 1, tests_added: 1, ...report,
+    }))
+  }
+  return { ...fixture, judge }
+}
+
+test('judge: 리뷰 🟡가 0이면 Refactor 생략을 통과시킨다', (t) => {
+  const { judge } = judgeFixture(t)
+  const result = judge({ refactor: 'skipped_no_yellow' })
+  assert.equal(result.ok, true)
+  assert.equal(result.next, 'pr-prompt')
+})
+
+test('judge: 접두어 없는 리뷰 요약에서 🟡가 0이면 Refactor 생략을 통과시킨다', (t) => {
+  const { judge } = judgeFixture(t, { summary: '🔴 0 / 🟡 0 / ⚪ 1 · 범위 ❌ 0' })
+  const result = judge({ refactor: 'skipped_no_yellow' })
+  assert.equal(result.ok, true, result.reason)
+  assert.equal(result.next, 'pr-prompt')
+})
+
+test('judge: 리뷰 🟡가 남았는데 Refactor를 생략하면 schema_violation', (t) => {
+  const { judge } = judgeFixture(t, { yellow: 2 })
+  const result = judge({ refactor: 'skipped_no_yellow' })
+  assert.equal(result.ok, false)
+  assert.equal(result.reason, 'schema_violation')
+})
+
+test('security-scope: 의존성·설정·인증 경로·추가 로그를 이유와 파일로 낸다', (t) => {
+  const { git, write, commit, cli } = loopFixture(t, { 'backend/settings.gradle': "rootProject.name = 'fixture'\n" })
+  git('rm', '--quiet', 'backend/settings.gradle')
+  const paths = {
+    dependency: ['backend/build.gradle.kts', 'frontend/package.json', 'frontend/pnpm-lock.yaml', 'yarn.lock'],
+    config: ['.env.example', 'compose.test.yml', 'docker-compose.yaml', 'backend/Dockerfile',
+      'src/application-prod.properties', 'src/application.yml', 'infra/nginx/conf.d/default.conf'],
+    auth: ['src/SessionService.ts', 'src/security/Policy.ts', 'src/auth/User.ts', 'src/Token.java',
+      'src/Password.java', 'src/Login.ts', 'src/Permission.ts'],
+  }
+  for (const files of Object.values(paths)) for (const file of files) write(file, 'changed\n')
+  write('src/Log Examples.ts', "console.warn('a')\nlog.info('b')\nlogger.debug('c')\n")
+  write('src/UsesLogger.ts', "logger.info('example')\n")
+  write('src/UsesLog.ts', "log.info('example')\n")
+  commit()
+  paths.dependency.push('backend/settings.gradle')
+  paths.log = ['src/Log Examples.ts', 'src/UsesLogger.ts', 'src/UsesLog.ts']
+  const expected = Object.entries(paths).flatMap(([reason, files]) => files.map((file) => ({ reason, file })))
+  const result = cli(['security-scope', String(AGENT.issue)])
+  assert.equal(result.scan, true)
+  assert.deepEqual(result.hits.sort((a, b) => a.file.localeCompare(b.file)), expected.sort((a, b) => a.file.localeCompare(b.file)))
+})
+
+test('security-scope: 로그 삭제·순수 경로 이동·커밋 전 변경은 추가 로그가 아니다', (t) => {
+  const { git, write, commit, cli } = loopFixture(t, {
+    'src/old.ts': "logger.info('moved')\n",
+    'src/changed.ts': "log.info('removed')\nconsole.log('kept')\n",
+  })
+  git('mv', 'src/old.ts', 'src/renamed.ts')
+  write('src/changed.ts', "console.log('kept')\nexport const count = 1\n")
+  commit()
+  write('.env.example', 'UNCOMMITTED=1\n')
+  git('add', '.env.example')
+  assert.deepEqual(cli(['security-scope', String(AGENT.issue)]), { scan: false, hits: [] })
+})
+
+test('judge: 다른 브랜치에 있어도 이슈 브랜치를 검사해 필요한 스캔을 생략했으면 SKIP한다', (t) => {
+  const { judge, write } = judgeFixture(t)
+  write('src/Permission.ts', 'export const visible = true\n')
+  const result = judge({ security_scan: 'skipped_out_of_scope' })
+  assert.equal(result.ok, false)
+  assert.equal(seen([result.reason])[0], 'security_scan_missing')
+  assert.equal(result.next, 'finish')
+})
+
+test('judge: 스캔 대상이 없으면 보안 스캔 생략을 통과시킨다', (t) => {
+  const { judge } = judgeFixture(t)
+  const result = judge({ security_scan: 'skipped_out_of_scope' })
+  assert.equal(result.ok, true)
+  assert.equal(result.next, 'pr-prompt')
 })
 
 test('judgePr: pr_url이 있으면 통과, 없으면 PR agent의 reason, 그것도 없으면 push_failed', () => {
@@ -379,8 +527,8 @@ test('fillPrompt: 같은 자리표시자를 전부 바꾸고 모르는 것은 �
 test('스크립트가 내는 사유 코드는 전부 report.md 사유 표에 있다', () => {
   for (const c of emitted) assert.ok(CODES.has(c), `판정 테스트가 낸 코드가 report.md에 없다: ${c}`)
   // CLI 쪽에서만 내는 코드(over_time_budget·agent_died_2x 등)까지 보려고 소스의 snake_case 문자열을 전부 본다.
-  // 사유 코드가 아닌 것은 반환 JSON의 키와 start가 멈출 때의 stop 값뿐이다
-  const notCodes = new Set([...Object.keys(AGENT), 'git_failed', 'ff_only_failed'])
+  // 사유 코드가 아닌 것은 반환 JSON의 키·열거값과 start가 멈출 때의 stop 값이다
+  const notCodes = new Set([...Object.keys(AGENT), 'skipped_no_yellow', 'skipped_out_of_scope', 'git_failed', 'ff_only_failed'])
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'auto-loop.mjs'), 'utf8')
   const literals = new Set([...src.matchAll(/'([a-z0-9]+(?:_[a-z0-9]+)+)'/g)].map((m) => m[1]))
   for (const c of literals) if (!notCodes.has(c)) assert.ok(CODES.has(c), `auto-loop.mjs의 '${c}'가 report.md 사유 표에 없다`)

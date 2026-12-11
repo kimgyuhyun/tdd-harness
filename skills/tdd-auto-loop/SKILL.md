@@ -39,6 +39,7 @@ node "$A" start [N]                       한 번. ok:false면 message를 사람
                                           ok:false면 → finish
   node "$A" prompt N                      ok:false면 → finish
      Agent 도구로 subagent_type·prompt 그대로 띄운다. 끝나면 마지막 JSON 블록을 그대로 넘긴다
+     [만드는 agent의 6단계] node "$A" security-scope N
   node "$A" judge N --json - <<'EOF'
   {agent의 JSON}
   EOF

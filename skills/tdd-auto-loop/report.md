@@ -24,6 +24,7 @@
   "gap_filled": [],
   "review_defects": 0,
   "review_fixed": [],
+  "refactor": "done",
   "tests_added": 25,
   "tests_total": 94,
   "tests_failed": 0,
@@ -31,6 +32,7 @@
   "red_existing_passed": 0,
   "red_fixed": [],
   "coverage_pct": 75.4,
+  "security_scan": "done",
   "typecheck_errors": 0,
   "blocking": [],
   "recommended": [],
@@ -45,11 +47,17 @@
 
 `ac_passed`는 **✅만 셌을 때 전부인지**다. `ac_partial`은 **⚠️ 부분 충족의 개수**다. 둘을 나눠 두는 이유가 있다. 실제로 AC 하나가 ⚠️인 채로 `ac_passed: true`가 나와 그대로 머지된 적이 있다. 판정에 ⚠️를 담을 칸이 없으면 agent는 그걸 ✅ 쪽으로 반올림한다.
 
-`ac_*`는 **4-1 자동 메우기를 했으면 재검증 결과**다. `gap_filled`는 4-1에서 붙인 시나리오 줄(글자 그대로)의 목록이고, 메우지 않았으면 빈 배열이다. 메운 시나리오도 `scenario_count`·`tests_added`에 들어간다. `red_tests_passed`는 2단계 Red만 센다 — 4-1에서 바로 통과한 테스트는 구현이 이미 있어서이므로 세지 않는다. 기존 구현 선언에 있는 테스트도 세지 않고 `red_existing_passed`에 센다. 1회 수정으로 좋은 실패가 된 테스트도 세지 않고 이름을 `red_fixed`에 담는다. 즉 `red_tests_passed`는 **선언 밖에서 수정 뒤에도 통과한 테스트 수**다.
+`ac_*`는 첫 검증의 전체 판정으로 집계한다. 4-1에서 재검증했다면 해당 AC의 판정만 새 결과로 바꾼 뒤 집계한다. 첫 검증의 ✅는 그대로 반영하며, `ac_total`은 전체 AC 수다.
+
+`gap_filled`는 4-1에서 붙인 시나리오 줄(글자 그대로)의 목록이고, 메우지 않았으면 빈 배열이다. 메운 시나리오도 `scenario_count`·`tests_added`에 들어간다. `red_tests_passed`는 2단계 Red만 센다 — 4-1에서 바로 통과한 테스트는 구현이 이미 있어서이므로 세지 않는다. 기존 구현 선언에 있는 테스트도 세지 않고 `red_existing_passed`에 센다. 1회 수정으로 좋은 실패가 된 테스트도 세지 않고 이름을 `red_fixed`에 담는다. 즉 `red_tests_passed`는 **선언 밖에서 수정 뒤에도 통과한 테스트 수**다.
 
 `review_defects`는 4-2 뒤에 **고치지 못하고 남은** 리뷰 🔴 수다(제안 줄이 없던 것). `review_fixed`는 4-2에서 붙인 시나리오 줄의 목록이다. 이 시나리오도 `scenario_count`·`tests_added`에 들어가고, 바로 통과한 것은 `red_tests_passed`에 세지 않는다.
 
+`refactor`는 5단계를 수행했으면 `done`, 코드 리뷰의 🟡가 0개여서 생략했으면 `skipped_no_yellow`다.
+
 `tests_total`은 **저장소 전체 스위트**, `tests_added`는 **이번 이슈가 더한 개수**다. `scenario_count`와 대조하는 건 `tests_added`다. 둘을 구분하지 않으면 멀쩡한 결과를 `collect_mismatch`로 잘못 SKIP한다.
+
+`security_scan`은 스캔을 수행했으면 `done`, `security-scope`가 `scan: false`를 반환해 생략했으면 `skipped_out_of_scope`다. 전체 검증 결과와 코드 지문은 security-review 8단계에 따라 기록한다.
 
 `needs_decision`은 문서에 답이 없어 막혔을 때만 채운다. 루프 끝에 모아서 사용자에게 가져간다.
 
@@ -87,6 +95,7 @@
 | `review_defect`         | 코드 리뷰 🔴 중 제안 시나리오가 없어 고치지 못한 것이 남았다 |
 | `refactor_broke_tests`  | 롤백 후에도 테스트가 깨져 있다             |
 | `security_blocking`     | 즉시 수정이 필요한 항목이 있다             |
+| `security_scan_missing` | 이슈 브랜치의 diff가 스캔 대상인데 보안 스캔을 생략했다 |
 | `commitlint_failed`     | 커밋 메시지가 규칙을 어긴다                |
 | `e2e_failed`            | E2E가 실패했다                             |
 | `push_failed`           | push가 거부됐다                            |
