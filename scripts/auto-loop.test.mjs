@@ -1,0 +1,278 @@
+// auto-loop.mjs 순수 함수 확인. 실행: node --test C:/tdd-harness/scripts/auto-loop.test.mjs
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  parseBuildOrder, loopAction, nextRow, parsePrereq, decideBase, branchName, precheckReason, parseScope,
+  judgeRows, judgePr, partialDecision, reasonTable, schemaBlock, schemaDiff, progressLine, loopReport,
+  parseScenarioOutput, extractJson, overTime, fillPrompt, skipComment, promptBlocks, TIME_BUDGET_MS,
+} from './auto-loop.mjs'
+
+const REPORT_MD = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'tdd-auto-loop', 'report.md'), 'utf8')
+const CODES = reasonTable(REPORT_MD)
+const SCHEMA = schemaBlock(REPORT_MD)
+const emitted = new Set()
+const seen = (codes) => (codes.forEach((c) => c && emitted.add(c)), codes)
+
+const ORDER = [
+  '# 빌드 순서', '', '## 계정',
+  '| 순서 | 이슈 | 선행 | 도메인 | 루프 |', '| --- | --- | --- | --- | --- |',
+  '| 1 | #1 가입한다 | 없음 | member | 완료 |',
+  '| 47 | #113 카테고리를 고른다 | #13 | channel | 자율 |',
+  '| 49 | #116 썸네일 | #11 | channel | 승인 |',
+  '', '설명 문단 | 표가 아니다', '',
+  '## 시청자',
+  '| 순서 | 이슈 | 선행 | 도메인 | 루프 |', '| --- | --- | --- | --- | --- |',
+  '| 19 | #37 팔로우한다 | #12 | viewer | 자율 |',
+  '| 48 | #115 태그 | #113 | channel |  |',
+].join('\n')
+
+test('parseBuildOrder: 여러 표를 모아 순서 열의 숫자 순으로 늘어놓고, 루프·도메인 열을 읽는다', () => {
+  const rows = parseBuildOrder(ORDER)
+  assert.deepEqual(rows.map((r) => r.issue), [1, 37, 113, 115, 116])
+  assert.deepEqual(rows.find((r) => r.issue === 113), { issue: 113, title: '카테고리를 고른다', order: 47, domain: 'channel', loop: '자율', seq: 1 })
+  assert.equal(rows.find((r) => r.issue === 115).loop, '', '빈 루프 칸은 빈 문자열')
+})
+
+test('parseBuildOrder: 순서 열이 없으면 문서 순, 루프 열이 없으면 전부 자율', () => {
+  const rows = parseBuildOrder('| 이슈 | 선행 |\n| --- | --- |\n| #9 나중 | 없음 |\n| #3 먼저 | 없음 |')
+  assert.deepEqual(rows.map((r) => [r.issue, r.loop, r.order]), [[9, '자율', null], [3, '자율', null]])
+})
+
+test('loopAction: 자율은 만들고, 승인·빈칸·표에 없음은 manual_loop(빈칸·없음은 루프 미정), 완료는 넘긴다', () => {
+  assert.deepEqual(loopAction({ loop: '자율' }), { action: 'build' })
+  assert.deepEqual(loopAction({ loop: '완료' }), { action: 'done' })
+  assert.deepEqual(seen([loopAction({ loop: '승인' }).reason]), ['manual_loop'])
+  assert.deepEqual(loopAction({ loop: '승인' }), { action: 'manual', reason: 'manual_loop', undecided: false })
+  assert.equal(loopAction({ loop: '' }).undecided, true)
+  assert.equal(loopAction(null).undecided, true)
+})
+
+test('nextRow: 번호를 주면 그 이슈부터, 이미 본 이슈와 완료는 넘기고, 표에 없는 번호는 missing으로 한 번 낸다', () => {
+  const rows = parseBuildOrder(ORDER)
+  assert.equal(nextRow(rows, null, new Set()).issue, 37)
+  assert.equal(nextRow(rows, null, new Set([37])).issue, 113)
+  assert.equal(nextRow(rows, 113, new Set()).issue, 113)
+  assert.equal(nextRow(rows, 113, new Set([113, 115, 116])), null, '시작 번호 앞(#37)으로 돌아가지 않는다')
+  assert.deepEqual(nextRow(rows, 999, new Set()), { issue: 999, missing: true })
+  assert.equal(nextRow(rows, 999, new Set([999])), null)
+  assert.equal(nextRow(rows, 1, new Set()).issue, 37, '시작 번호가 완료면 그다음부터')
+})
+
+test('parsePrereq: **선행** 줄의 #번호를 모으고, 없음은 빈 배열, 줄이 없으면 null', () => {
+  assert.deepEqual(parsePrereq('본문\n\n**선행**: #11, #28\n', 30), [11, 28])
+  assert.deepEqual(parsePrereq('**선행**: 없음', 5), [])
+  assert.equal(parsePrereq('## AC\n- [ ] 된다', 5), null)
+  assert.deepEqual(
+    parsePrereq('**선행**: #111(방송 지표, 머지됨), #120(아직 머지 전). #120이 머지되기 전이면 `feat/channel/issue-120`에서 딴다', 123),
+    [111, 120], '설명 속 같은 번호는 한 번, 브랜치 이름의 숫자는 세지 않는다'
+  )
+  assert.equal(parsePrereq('선행: #3 (굵게가 아님)', 5), null)
+})
+
+test('decideBase: SKILL의 base 표 한 줄씩', () => {
+  const ok = (issue, branch) => ({ issue, open: true, run: { status: 'OK', branch } })
+  const anc = (pairs) => (a, b) => pairs.some(([x, y]) => x === a && y === b)
+  assert.deepEqual(decideBase([], 'main', anc([])), { base: 'main' }, '선행 없음')
+  assert.deepEqual(decideBase([{ issue: 3, open: false }], 'main', anc([])), { base: 'main' }, '전부 닫힘')
+  assert.deepEqual(decideBase([ok(3, 'b3')], 'main', anc([])), { base: 'b3', on: 3 })
+  assert.deepEqual(decideBase([ok(3, 'b3'), ok(4, 'b4')], 'main', anc([['b3', 'b4']])), { base: 'b4', on: 4 }, '한 줄로 쌓임 → 맨 위')
+  const cases = [
+    [[ok(3, 'b3'), ok(4, 'b4')], anc([]), 'blocked_by_open_issue', '갈라진 브랜치'],
+    [[ok(3, 'b3'), { issue: 4, open: true, run: { status: 'SKIP' } }], anc([]), 'blocked_by_skipped', '이번 실행 SKIP'],
+    [[{ issue: 4, open: true, run: { status: 'MANUAL' } }], anc([]), 'blocked_by_manual', '사람 차례'],
+    [[{ issue: 4, open: true }], anc([]), 'blocked_by_open_issue', '이번 실행에 없는 열린 선행'],
+    [[{ issue: 4, open: true, run: { status: 'MANUAL' } }, { issue: 5, open: true, run: { status: 'SKIP' } }], anc([]), 'blocked_by_skipped', 'SKIP이 사람 차례보다 먼저'],
+  ]
+  for (const [pre, isAnc, reason, why] of cases) assert.equal(seen([decideBase(pre, 'main', isAnc).reason])[0], reason, why)
+})
+
+test('branchName: 설정의 이름 규칙에 도메인과 번호를 채우고, 도메인이 필요한데 없으면 멈춘다', () => {
+  assert.equal(branchName('feat/{domain}/issue-{N}', { issue: 113, domain: 'channel' }), 'feat/channel/issue-113')
+  assert.equal(branchName('issue-{N}', { issue: 7, domain: null }), 'issue-7')
+  assert.throws(() => branchName('feat/{domain}/issue-{N}', { issue: 7, domain: null }))
+})
+
+test('precheckReason: 표의 사유 하나씩, 재시도면 branch_exists를 보지 않는다', () => {
+  const good = { ghAuthed: true, body: '## AC\n- [ ] 된다', dirty: false, branchExists: false, retry: false, dockerOn: true }
+  assert.equal(precheckReason(good), null)
+  const cases = [
+    [{ ghAuthed: false }, 'gh_unauthenticated'],
+    [{ body: '## AC\n된다' }, 'no_ac'],
+    [{ dirty: true }, 'dirty_worktree'],
+    [{ branchExists: true }, 'branch_exists'],
+    [{ dockerOn: false }, 'docker_off'],
+  ]
+  for (const [over, reason] of cases) assert.equal(seen([precheckReason({ ...good, ...over })])[0], reason)
+  assert.equal(precheckReason({ ...good, branchExists: true, retry: true }), null)
+  assert.equal(precheckReason({ ...good, body: '- [x] 됐다' }), null)
+})
+
+const DOC = (scope) => ['## 테스트 시나리오', '- [ ] [정상] `f` — should x', '', '## 코드 리뷰', scope, '### 🔴 1 — 무엇', '- ❌ 목록 밖: 이건 범위 절 밖이라 세지 않는다'].join('\n')
+
+test('parseScope: ### 범위 대조 절의 ❌ 줄만 읽고, 목록 대조 안 함을 표시한다', () => {
+  assert.deepEqual(parseScope(DOC('### 범위 대조\n- ✅ V21 — a.sql\n목록에 있으나 바뀌지 않음:\n- B')),
+    { review: true, present: true, outside: false, hot: false, testExpectation: false, unchecked: false })
+  const bad = parseScope(DOC('### 범위 대조\n- ❌ 목록 밖: 새 키 — A.java\n- ❌ 멈춤 조건: nginx — n.conf\n- ❌ 기존 테스트 기대값: ATest.java:3'))
+  assert.deepEqual([bad.outside, bad.hot, bad.testExpectation], [true, true, true])
+  assert.equal(parseScope(DOC('### 범위 대조\n목록 대조 안 함 — 이슈에 ## 건드리는 것이 없다')).unchecked, true)
+  assert.deepEqual(parseScope(DOC('')), { review: true, present: false })
+  assert.deepEqual(parseScope('## 테스트 시나리오\n'), { review: false, present: false })
+  const lookalike = ['## AC 검증', '### 범위 대조 참고', '- ✅ 검증자의 참고', '', '## 코드 리뷰', '### 범위 대조', '- ❌ 목록 밖: 새 키 — A.java'].join('\n')
+  assert.equal(parseScope(lookalike).outside, true, '검증자 절의 "### 범위 대조 참고"가 아니라 코드 리뷰 절의 것을 읽는다')
+  assert.deepEqual(parseScope('### 범위 대조\n- ❌ 목록 밖: x\n\n## 코드 리뷰\n### 범위와 중단 조건\n'), { review: true, present: false }, '코드 리뷰 절 밖의 범위 대조는 세지 않는다')
+})
+
+const AGENT = JSON.parse(SCHEMA)
+const CLEAN = { scenarioExit: 0, scope: { review: true, present: true } }
+
+test('judgeRows: 판정표 — 사유 코드마다 한 줄', () => {
+  assert.deepEqual(judgeRows(AGENT, CLEAN), [], 'report.md 예시 JSON은 통과한다')
+  const cases = [
+    [{ status: 'SKIP', reason: 'adr_todo' }, CLEAN, 'adr_todo'],
+    [{ ac_passed: false }, CLEAN, 'ac_gap'],
+    [{ ac_partial: 1 }, CLEAN, 'ac_gap'],
+    [{ review_defects: 1 }, CLEAN, 'review_defect'],
+    [{ red_tests_passed: 2 }, CLEAN, 'red_has_passing_test'],
+    [{}, { ...CLEAN, scenarioExit: 1 }, 'collect_mismatch'],
+    [{}, { ...CLEAN, scenarioExit: 2 }, 'scenario_check_error'],
+    [{ tests_failed: 1 }, CLEAN, 'tests_failing'],
+    [{ blocking: ['토큰이 로그에 남는다'] }, CLEAN, 'security_blocking'],
+    [{}, { ...CLEAN, scope: { review: true, present: true, outside: true } }, 'outside_touch_list'],
+    [{}, { ...CLEAN, scope: { review: true, present: true, hot: true } }, 'hot_path_touched'],
+    [{}, { ...CLEAN, scope: { review: true, present: true, testExpectation: true } }, 'test_expectation_changed'],
+    [{}, { ...CLEAN, scope: { review: true, present: false } }, 'scope_check_missing'],
+  ]
+  for (const [over, ctx, reason] of cases) assert.deepEqual(seen(judgeRows({ ...AGENT, ...over }, ctx)), [reason], reason)
+})
+
+test('judgeRows: 여러 줄에 걸리면 표 순서대로 모으고 첫 것이 사유, 코드 리뷰 절이 없으면 범위 대조를 요구하지 않는다', () => {
+  assert.deepEqual(judgeRows({ ...AGENT, ac_partial: 1, tests_failed: 2 }, { ...CLEAN, scenarioExit: 1 }), ['ac_gap', 'collect_mismatch', 'tests_failing'])
+  assert.deepEqual(judgeRows({ ...AGENT, ac_passed: false, ac_partial: 1 }, CLEAN), ['ac_gap'])
+  assert.deepEqual(judgeRows(AGENT, { scenarioExit: 0, scope: { review: false, present: false } }), [])
+  assert.deepEqual(judgeRows(AGENT, { scenarioExit: 0, scope: null }), [], '시나리오 문서를 못 읽으면 범위 줄은 건너뛴다(대조 스크립트가 2를 낸다)')
+})
+
+test('judgePr: pr_url이 있으면 통과, 없으면 PR agent의 reason, 그것도 없으면 push_failed', () => {
+  assert.equal(judgePr({ status: 'OK', pr_url: 'https://github.com/o/r/pull/9' }), null)
+  assert.equal(seen([judgePr({ status: 'SKIP', reason: 'commitlint_failed', pr_url: null })])[0], 'commitlint_failed')
+  assert.equal(seen([judgePr({ status: 'SKIP', reason: 'e2e_failed' })])[0], 'e2e_failed')
+  assert.equal(seen([judgePr({ status: 'OK', pr_url: null })])[0], 'push_failed')
+})
+
+test('partialDecision: 부분 충족인데 needs_decision이 비어 있으면 채우고, 있으면 그대로 둔다', () => {
+  assert.equal(partialDecision(AGENT, 4), null)
+  const d = partialDecision({ ...AGENT, ac_partial: 1, ac_gaps: ['AC 1 경계값'] }, 32)
+  assert.equal(d.id, 'AC-PARTIAL-32')
+  assert.match(d.question, /AC 1 경계값/)
+  const given = { id: 'X', question: 'q', why: 'w' }
+  assert.equal(partialDecision({ ...AGENT, ac_partial: 1, needs_decision: given }, 32), given)
+})
+
+test('schemaDiff: report.md 스키마와 키를 비교한다', () => {
+  assert.deepEqual(schemaDiff(AGENT, SCHEMA), { missing: [], extra: [] })
+  const { coverage_pct, ...rest } = AGENT
+  assert.deepEqual(schemaDiff({ ...rest, notes: 'x' }, SCHEMA), { missing: ['coverage_pct'], extra: ['notes'] })
+})
+
+test('extractJson: 앞뒤 설명과 코드 울타리를 걷어 낸다', () => {
+  assert.deepEqual(extractJson('끝났다\n```json\n{"issue": 4, "x": {"y": 1}}\n```\n'), { issue: 4, x: { y: 1 } })
+  assert.throws(() => extractJson('JSON 없음'))
+})
+
+test('parseScenarioOutput: check-scenarios 첫 요약 줄의 숫자를 읽는다', () => {
+  assert.deepEqual(parseScenarioOutput('이슈 #4 · main...b\n시나리오 25 · 더한 테스트 24 · 시나리오에만 1 · 테스트에만 0 · 개수 불일치 0'), { scenarios: 25, tests: 24 })
+  assert.equal(parseScenarioOutput('시나리오 문서를 찾을 수 없습니다'), null)
+})
+
+test('overTime: 90분을 넘겨야 걸린다', () => {
+  assert.equal(overTime(0, TIME_BUDGET_MS), false)
+  assert.equal(overTime(0, TIME_BUDGET_MS + 1), true)
+})
+
+test('progressLine: SKILL의 진행 표시 모양', () => {
+  const ok = { issue: 3, status: 'OK', counts: { scenarios: 22, tests: 22 }, agent: { gap_filled: [], pr_url: 'https://github.com/o/r/pull/41' } }
+  assert.equal(progressLine(ok), '[#3]  OK   시나리오 22 · 테스트 +22 · PR #41')
+  assert.equal(progressLine({ ...ok, issue: 7, counts: { scenarios: 21, tests: 21 }, agent: { gap_filled: ['a', 'b'], pr_url: '.../pull/44' } }),
+    '[#7]  OK   시나리오 21 (갭 자동 메우기 +2) · 테스트 +21 · PR #44')
+  assert.equal(progressLine({ issue: 5, status: 'SKIP', reason: 'ac_gap', note: '자동 메우기 뒤에도 AC 3이 ⚠️ 부분 충족' }),
+    '[#5]  SKIP ac_gap — 자동 메우기 뒤에도 AC 3이 ⚠️ 부분 충족')
+  assert.equal(progressLine({ issue: 8, status: 'MANUAL', reason: 'manual_loop' }), '[#8]  사람 차례 manual_loop — /harness:tdd-loop 8')
+  assert.equal(progressLine({ issue: 9, status: 'MANUAL', reason: 'blocked_by_manual', blocker: 8 }), '[#9]  사람 차례 blocked_by_manual — 선행 #8')
+  assert.equal(progressLine({ issue: 16, status: 'SKIP', reason: 'docker_off' }, CODES), `[#16] SKIP docker_off — ${CODES.get('docker_off')}`)
+  assert.equal(progressLine({ issue: 123, status: 'SKIP', reason: 'blocked_by_skipped', blocker: 120 }), '[#123] SKIP blocked_by_skipped — 선행 #120')
+})
+
+test('loopReport: report.md 루프 리포트 모양, ⚠️ 줄은 늘 낸다', () => {
+  const a = (o) => ({ ...AGENT, gap_filled: [], review_fixed: [], recommended: [], e2e: 'skipped_not_configured', ...o })
+  const entries = [
+    { issue: 3, status: 'OK', agent: a({ recommended: ['x', 'y'] }) },
+    { issue: 7, status: 'OK', agent: a({ gap_filled: ['g1', 'g2'] }), scope: { unchecked: true } },
+    { issue: 9, status: 'OK', agent: a({ review_fixed: ['r1'] }) },
+    { issue: 14, status: 'SKIP', reason: 'ac_gap', agent: a({ needs_decision: { id: 'AC-PARTIAL-14', question: '경계값을 볼지', why: 'w' } }) },
+    { issue: 16, status: 'SKIP', reason: 'blocked_by_skipped', blocker: 14 },
+    { issue: 17, status: 'MANUAL', reason: 'manual_loop', undecided: false },
+    { issue: 18, status: 'MANUAL', reason: 'blocked_by_manual', blocker: 17 },
+    { issue: 19, status: 'MANUAL', reason: 'manual_loop', undecided: true },
+  ]
+  assert.equal(loopReport(entries), [
+    '이슈 8개 — 완료 3 · SKIP 2 · 사람 차례 3',
+    '',
+    '  ✅ #3 #7 #9',
+    '  ⏭️  #14 ac_gap · #16 blocked_by_skipped',
+    '  🙋 사람 차례 — /harness:tdd-loop 17 (승인) · #18은 #17 다음 · /harness:tdd-loop 19 (루프 미정)',
+    '',
+    '  ⚠️ 사람이 봐야 할 결정 1건',
+    '     AC-PARTIAL-14  경계값을 볼지',
+    '',
+    '  ⚠️ 갭 자동 메우기 1건 — #7(+2). PR 본문의 "자동으로 메운 갭"을 머지 전에 본다',
+    '  ⚠️ 리뷰 결함 수정 1건 — #9(+1). PR 본문의 "리뷰 결함 처리"를 머지 전에 본다',
+    '  ⚠️ 범위 대조 없음(이슈에 ## 건드리는 것이 없음) #7',
+    '  ⚠️ security recommended 2건 · E2E 전부 미실행',
+  ].join('\n'))
+  assert.match(loopReport([]), /⚠️ security recommended 0건 · E2E 전부 미실행/)
+})
+
+test('skipComment: 진행 한 줄·사유 뜻·브랜치·stash·사람이 정할 것·시나리오 대조를 담는다', () => {
+  const e = {
+    issue: 5, status: 'SKIP', reason: 'collect_mismatch', branch: 'feat/a/issue-5', base: 'main', note: '시나리오에만 1',
+    agent: { ...AGENT, branch: 'feat/a/issue-5', stopped_at: null, needs_decision: { id: 'D-1', question: '물음', why: '이유' } },
+    verdict: { hits: ['collect_mismatch', 'tests_failing'], check: '이슈 #5 · main...b\n시나리오 3 · 더한 테스트 2' },
+  }
+  const body = skipComment(e, CODES, true)
+  assert.match(body, /\[#5\]  SKIP collect_mismatch — 시나리오에만 1/)
+  assert.ok(body.includes(`\`collect_mismatch\` — ${CODES.get('collect_mismatch')}`))
+  assert.match(body, /`tests_failing`/)
+  assert.match(body, /stash `harness: #5 남은 변경`/)
+  assert.match(body, /D-1\): 물음 — 이유/)
+  assert.match(body, /시나리오 3 · 더한 테스트 2/)
+  assert.doesNotMatch(skipComment({ issue: 6, status: 'SKIP', reason: 'no_prereq_field' }, CODES), /브랜치|stash|시나리오 대조/)
+})
+
+test('promptBlocks: prompts.md의 네 블록을 끝까지 읽는다(블록 안의 ## 줄에서 끊지 않는다)', () => {
+  const p = promptBlocks(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'tdd-auto-loop', 'prompts.md'), 'utf8'))
+  assert.match(p.make, /^너는 이슈 \{N\}/)
+  assert.match(p.make, /\{JSON 스키마\}$/)
+  assert.match(p.make, /\{precheck 결과 한 줄[^}]*\}/)
+  assert.match(p.pr, /## Red 기록 에/)
+  assert.match(p.pr, /"e2e": "<passed\|failed\|skipped_not_configured>"\}$/)
+  assert.match(p.auto, /^\[자율 모드\]/)
+  assert.match(p.retry, /^\[재시도\]/)
+})
+
+test('fillPrompt: 같은 자리표시자를 전부 바꾸고 모르는 것은 남긴다', () => {
+  assert.equal(fillPrompt('{N}·{N} {base} {specDoc}', { '{N}': 4, '{base}': 'main' }), '4·4 main {specDoc}')
+})
+
+test('스크립트가 내는 사유 코드는 전부 report.md 사유 표에 있다', () => {
+  for (const c of emitted) assert.ok(CODES.has(c), `판정 테스트가 낸 코드가 report.md에 없다: ${c}`)
+  // CLI 쪽에서만 내는 코드(over_time_budget·agent_died_2x 등)까지 보려고 소스의 snake_case 문자열을 전부 본다.
+  // 사유 코드가 아닌 것은 반환 JSON의 키와 start가 멈출 때의 stop 값뿐이다
+  const notCodes = new Set([...Object.keys(AGENT), 'git_failed', 'ff_only_failed'])
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'auto-loop.mjs'), 'utf8')
+  const literals = new Set([...src.matchAll(/'([a-z0-9]+(?:_[a-z0-9]+)+)'/g)].map((m) => m[1]))
+  for (const c of literals) if (!notCodes.has(c)) assert.ok(CODES.has(c), `auto-loop.mjs의 '${c}'가 report.md 사유 표에 없다`)
+  assert.ok(literals.has('over_time_budget') && literals.has('agent_died_2x'), '소스 검사가 실제로 코드를 읽는다')
+})
