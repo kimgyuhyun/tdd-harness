@@ -221,16 +221,24 @@ export function parseScope(doc) {
   }
 }
 
+function parseReviewYellow(doc) {
+  const review = section(doc, '## 코드 리뷰')
+  const summary = review?.match(/^\s*-\s+\*\*요약\*\*\s+—\s+`?🔴\s+\d+\s*\/\s*🟡\s+(\d+)\s*\/\s*⚪\s+\d+/m)
+  return summary ? Number(summary[1]) : null
+}
+
 // 만드는 agent의 JSON 판정표. 위에서부터 걸리는 것을 전부 모으고 첫 것이 사유다.
 // agent가 보고한 scenario_count·tests_added로 판정하지 않는다 — 자기가 센 숫자를 자기가 보고하는 것은 검사가 아니다.
 // 시나리오 수는 check-scenarios.mjs의 종료 코드로 본다(1 = 불일치, 2 = 대조를 못 함).
 // ac_partial > 0도 SKIP이다. 부분 충족을 "범위 밖으로 인정한다"고 판단하는 것은 사람의 결정이다.
-export function judgeRows(json, { scenarioExit, scope }) {
+export function judgeRows(json, { scenarioExit, scope, reviewYellow }) {
   if (json.status === 'SKIP') return [json.reason || 'schema_violation']
   const hits = []
   if (json.ac_passed === false) hits.push('ac_gap')
   if (json.ac_partial > 0) hits.push('ac_gap')
   if (json.review_defects > 0) hits.push('review_defect')
+  if (!['done', 'skipped_no_yellow'].includes(json.refactor) ||
+      (json.refactor === 'skipped_no_yellow' && reviewYellow !== 0)) hits.push('schema_violation')
   if (json.red_tests_passed > 0) hits.push('red_has_passing_test')
   if (scenarioExit === 1) hits.push('collect_mismatch')
   if (scenarioExit !== 0 && scenarioExit !== 1) hits.push('scenario_check_error')
@@ -675,6 +683,7 @@ function cmdJudge(c, [n], opts) {
   json.needs_decision = partialDecision(json, e.issue)
   let check = null
   let scope = null
+  let reviewYellow = null
   if (json.status !== 'SKIP') {
     check = runScenarioCheck(c, e, json.branch)
     e.counts = parseScenarioOutput(check.output)
@@ -684,8 +693,9 @@ function cmdJudge(c, [n], opts) {
     const doc = run('git', ['show', `${json.branch}:${c.cfg.scenariosDir}/issue-${e.issue}.md`])
     scope = doc.code === 0 ? parseScope(doc.out) : null
     e.scope = scope
+    if (doc.code === 0) reviewYellow = parseReviewYellow(doc.out)
   }
-  const hits = judgeRows(json, { scenarioExit: check?.exit, scope })
+  const hits = judgeRows(json, { scenarioExit: check?.exit, scope, reviewYellow })
   if (hits.length) {
     const note = hits[0] === 'collect_mismatch' || hits[0] === 'scenario_check_error' ? check.output.split('\n')[1] ?? check.output : undefined
     verdict(c, e, 'SKIP', hits[0], { hits, ...(note ? { note } : {}), ...(check ? { check: check.output } : {}) }, json.status === 'SKIP')
