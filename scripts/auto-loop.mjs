@@ -9,6 +9,7 @@
 //   node auto-loop.mjs precheck N            AC·워킹트리·브랜치·도커·gh 확인 → 검수 agent 프롬프트
 //   node auto-loop.mjs judge N --check <파일> 검수 agent JSON 판정
 //   node auto-loop.mjs prompt N              만드는 agent 프롬프트. 다시 부르면 재시도(한 번까지)
+//   node auto-loop.mjs security-scope N      이슈의 base..HEAD에서 보안 스캔 대상과 근거를 계산
 //   node auto-loop.mjs judge N --json <파일> 만드는 agent JSON 판정 (시나리오 대조·범위 대조 포함)
 //   node auto-loop.mjs pr-prompt N           PR agent 프롬프트. 다시 부르면 재시도(한 번까지)
 //   node auto-loop.mjs judge N --pr <파일>   PR agent JSON으로 판정을 마친다
@@ -33,6 +34,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SKILL_DIR = join(HARNESS, 'skills', 'tdd-auto-loop')
 const CHECK_SCENARIOS = join(HARNESS, 'scripts', 'check-scenarios.mjs')
+
+const SECURITY_PATHS = {
+  dependency: /(?:^|\/)(?:(?:build|settings)\.gradle(?:\.kts)?|package\.json|npm-shrinkwrap\.json|[^/]+(?:(?:-lock|\.lock)\.(?:json|ya?ml)|\.lock(?:b|file)?))$/i,
+  config: /(?:^|\/)(?:application[^/]*\.(?:ya?ml|properties)|(?:docker-)?compose[^/]*\.ya?ml|Dockerfile(?:\.[^/]+)?|\.env\.example|nginx[^/]*\.conf(?:\.template)?|nginx\/(?:[^/]+\/)*[^/]+\.conf(?:\.template)?)$/i,
+  auth: /auth|security|session|token|password|login|permission/i,
+}
+const SECURITY_LOG_CALL = /\b(?:(?:log|logger)(?:\s*\.\s*[\w$]+)?|console\s*\.\s*[\w$]+)\s*\(/i
 
 // 이슈 하나에 90분을 넘기면 결과와 무관하게 멈춘다. 이 한도가 없어서 이슈 #3 하나에 agent를 네 번 다시 띄웠고,
 // 사용자가 자는 동안 밤새 돌았다. agent 안쪽 한도(green_failed)는 메인이 몇 번 다시 띄우는지를 막지 못한다.
@@ -231,7 +239,7 @@ function parseReviewYellow(doc) {
 // agent가 보고한 scenario_count·tests_added로 판정하지 않는다 — 자기가 센 숫자를 자기가 보고하는 것은 검사가 아니다.
 // 시나리오 수는 check-scenarios.mjs의 종료 코드로 본다(1 = 불일치, 2 = 대조를 못 함).
 // ac_partial > 0도 SKIP이다. 부분 충족을 "범위 밖으로 인정한다"고 판단하는 것은 사람의 결정이다.
-export function judgeRows(json, { scenarioExit, scope, reviewYellow }) {
+export function judgeRows(json, { scenarioExit, scope, reviewYellow, security }) {
   if (json.status === 'SKIP') return [json.reason || 'schema_violation']
   const hits = []
   if (json.ac_passed === false) hits.push('ac_gap')
@@ -244,6 +252,8 @@ export function judgeRows(json, { scenarioExit, scope, reviewYellow }) {
   if (scenarioExit !== 0 && scenarioExit !== 1) hits.push('scenario_check_error')
   if (json.tests_failed > 0) hits.push('tests_failing')
   if (json.blocking?.length) hits.push('security_blocking')
+  if (!['done', 'skipped_out_of_scope'].includes(json.security_scan)) hits.push('schema_violation')
+  if (security?.scan && json.security_scan === 'skipped_out_of_scope') hits.push('security_scan_missing')
   if (scope?.outside) hits.push('outside_touch_list')
   if (scope?.hot) hits.push('hot_path_touched')
   if (scope?.testExpectation) hits.push('test_expectation_changed')
@@ -611,6 +621,35 @@ function cmdPrompt(c, [n]) {
   return { ok: true, issue: e.issue, subagent_type: 'harness:issue-worker', attempt: e.attempts, stashed, prompt, next: 'judge' }
 }
 
+function securityScope(c, e, tip) {
+  const range = `${e.base}..${tip}`
+  const diff = (...args) => must('git', ['--literal-pathspecs', 'diff', '--find-renames', ...args], { cwd: c.top })
+  const entries = diff('--name-status', '-z', range, '--').split('\0')
+  const hits = []
+  for (let i = 0; entries[i];) {
+    const status = entries[i++]
+    const paths = [entries[i++]]
+    if (status.startsWith('R')) paths.push(entries[i++])
+    for (const file of paths) {
+      for (const [reason, pattern] of Object.entries(SECURITY_PATHS)) {
+        if (pattern.test(file)) hits.push({ reason, file })
+      }
+    }
+    if (status === 'D' || status === 'R100') continue
+    // 새 줄의 표식을 바꿔 파일 헤더나 삭제 줄과 구분한다.
+    const patch = diff('--unified=0', '--no-color', '--no-ext-diff', '--no-textconv',
+      '--output-indicator-new=>', range, '--', ...paths)
+    if (patch.split('\n').some((line) => line.startsWith('>') && SECURITY_LOG_CALL.test(line))) {
+      hits.push({ reason: 'log', file: paths.at(-1) })
+    }
+  }
+  return { scan: hits.length > 0, hits }
+}
+
+function cmdSecurityScope(c, [n]) {
+  return securityScope(c, entryOf(loadState(c), n), 'HEAD')
+}
+
 function runScenarioCheck(c, e, branch) {
   const r = run(process.execPath, [CHECK_SCENARIOS, String(e.issue), `${e.base}...${branch}`], { cwd: c.top })
   return { exit: r.code, output: (r.out + r.err).trim() }
@@ -684,6 +723,7 @@ function cmdJudge(c, [n], opts) {
   let check = null
   let scope = null
   let reviewYellow = null
+  let security = null
   if (json.status !== 'SKIP') {
     check = runScenarioCheck(c, e, json.branch)
     e.counts = parseScenarioOutput(check.output)
@@ -694,8 +734,9 @@ function cmdJudge(c, [n], opts) {
     scope = doc.code === 0 ? parseScope(doc.out) : null
     e.scope = scope
     if (doc.code === 0) reviewYellow = parseReviewYellow(doc.out)
+    if (check.exit === 0 || check.exit === 1) security = securityScope(c, e, e.branch)
   }
-  const hits = judgeRows(json, { scenarioExit: check?.exit, scope, reviewYellow })
+  const hits = judgeRows(json, { scenarioExit: check?.exit, scope, reviewYellow, security })
   if (hits.length) {
     const note = hits[0] === 'collect_mismatch' || hits[0] === 'scenario_check_error' ? check.output.split('\n')[1] ?? check.output : undefined
     verdict(c, e, 'SKIP', hits[0], { hits, ...(note ? { note } : {}), ...(check ? { check: check.output } : {}) }, json.status === 'SKIP')
@@ -789,8 +830,8 @@ function parseArgs(argv) {
   return { opts, rest }
 }
 
-export const COMMANDS = { start: cmdStart, next: cmdNext, precheck: cmdPrecheck, prompt: cmdPrompt, judge: cmdJudge, 'pr-prompt': cmdPrPrompt, finish: cmdFinish, report: cmdReport }
-const NEEDS_ISSUE = new Set(['precheck', 'prompt', 'judge', 'pr-prompt', 'finish'])
+export const COMMANDS = { start: cmdStart, next: cmdNext, precheck: cmdPrecheck, prompt: cmdPrompt, 'security-scope': cmdSecurityScope, judge: cmdJudge, 'pr-prompt': cmdPrPrompt, finish: cmdFinish, report: cmdReport }
+const NEEDS_ISSUE = new Set(['precheck', 'prompt', 'security-scope', 'judge', 'pr-prompt', 'finish'])
 
 function main() {
   const [cmd, ...argv] = process.argv.slice(2)

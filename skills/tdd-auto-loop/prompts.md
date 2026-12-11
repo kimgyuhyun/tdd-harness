@@ -69,7 +69,11 @@ Agent 도구의 `subagent_type`은 **범위 이름 `harness:issue-worker`**다. 
      - 0개면 tdd-refactor SKILL.md를 읽지 말고, 시나리오 문서에 "## Refactor — 생략 (리뷰 🟡 0)" 한 줄만 남긴다.
        반환 JSON의 refactor는 skipped_no_yellow다.
      - 1개 이상이면 {하네스 루트}/skills/tdd-refactor/SKILL.md를 수행한다. 반환 JSON의 refactor는 done이다.
-  6. {하네스 루트}/skills/security-review/SKILL.md 를 수행한다
+  6. 이번 이슈의 코드 변경을 커밋한 상태에서 `node "{하네스 루트}/scripts/auto-loop.mjs" security-scope {N}`을 먼저 부른다.
+     - scan이 true면 {하네스 루트}/skills/security-review/SKILL.md를 전부 수행한다. 반환 JSON의 security_scan은 done이다.
+     - scan이 false면 그 스킬의 8단계(전체 검증 1회 + 코드 지문)만 읽고 수행한다. 반환 JSON의 security_scan은 skipped_out_of_scope다.
+       시나리오 문서의 ## 보안 점검 절에 "스캔 생략 — security-scope: 해당 파일 없음"을 적고, 전체 검증 결과와 코드 지문을 8단계 규칙에 따라 남긴다.
+     전체 검증은 두 경로 모두 수행한다. 코드 지문은 create-pr이 같은 코드의 전체 검증을 반복할지 판단하는 기준이다.
 
 precheck는 메인이 이미 했다 — 다시 하지 마라.
   {precheck 결과 한 줄: AC 체크박스 있음 · 워킹트리 깨끗 · 브랜치 없음 · 도커 켜짐 · gh 인증}
@@ -92,6 +96,7 @@ push하지 마라. 커밋만 한다.
   2단계 끝 → test: {제목}의 실패 테스트와 stub를 추가
   3단계 끝 → feat: {제목}   (본문에 closes #{N})
   5단계에서 고친 것이 있으면 → refactor: … (생략 기록은 4·6단계 docs 커밋에 포함한다)
+  6단계에서 고친 것이 있으면 → fix: … (스캔 생략에는 별도 커밋을 만들지 않는다)
   4·6단계 끝 → docs: 이슈 {N}의 AC 검증·코드 리뷰·보안 점검 결과를 남긴다
   4-1을 했으면 → docs: 이슈 {N}의 검증 갭 시나리오를 추가 → test: … → (실패한 것이 있었으면) feat:/fix: …
   4-2에서 고쳤으면 → docs: 이슈 {N}의 리뷰 결함 시나리오를 추가 → test: … → (실패한 것이 있었으면) fix: …
@@ -179,7 +184,7 @@ PR에 필요한 것은 저장소에 다 있다 — git log {base}..{branch} 의 
   [메인] precheck
   [이슈 검수 agent] 개발 전 검수 → 메인 스크립트 판정
   [만드는 agent] 1 시나리오 → 2 Red → 3 Green
-                 → 4 AC검증·코드리뷰 → 5 Refactor(조건부) → 6 보안
+                 → 4 AC검증·코드리뷰 → 5 Refactor(조건부) → 6 보안 스캔(조건부)·전체 검증
   [메인] 판정
   [PR agent] 7 PR
 ```
@@ -228,7 +233,9 @@ agent는 턴마다 그때까지 쌓인 대화 전체를 다시 읽는다. 그래
 | 3     | 측정 기록 AC의 측정이 시나리오 문서 예산의 1.5배를 넘었는가 | `measure_over_budget` |
 | 5     | Refactor를 수행했고 롤백 후에도 테스트가 깨져 있는가 | `refactor_broke_tests` |
 | 5 (judge) | Refactor 생략 보고가 코드 리뷰의 🟡 0개로 뒷받침되는가 | `schema_violation` |
-| 6     | `blocking` 항목이 있는가                  | `security_blocking`    |
+| 6     | 스캔을 수행했고 `blocking` 항목이 있는가 | `security_blocking` |
+| 6     | 스캔을 생략해도 security-review 8단계의 전체 검증·코드 지문 절차를 수행했는가 | security-review 8단계와 create-pr 3단계를 따른다 |
+| 6 (judge) | `security-scope` 재계산에서 스캔이 필요한데 생략 보고를 했는가 | `report.md`의 필수 보안 스캔 누락 사유로 SKIP |
 | 7 (PR agent) | commitlint · E2E · push            | 각각 `*_failed`        |
 
 Red 조건이 가장 중요하다. **구현이 없는데 통과했다는 건 그 테스트가 가짜라는 뜻이다.** 다만 예외가 둘 있고, 둘 다 묶어 둔다.
@@ -273,8 +280,9 @@ DB를 리셋해야 할 것 같으면 그건 SKIP 사유다. 지우지 마라.
 | 2 Red      | `test: {제목}의 실패 테스트와 stub를 추가` |
 | 3 Green    | `feat: {제목}` (본문에 `closes #{N}`)      |
 | 5 Refactor | 코드 변경 시 `refactor: …` |
+| 6 보안 점검 | 코드 변경 시 `fix: …` |
 | 4·6 기록   | `docs: 이슈 {N}의 AC 검증·코드 리뷰·보안 점검 결과를 남긴다` |
 
-4-1 자동 메우기를 했으면 시나리오 추가(`docs:`) → 테스트(`test:`) → 구현을 고쳤으면 `feat:`·`fix:` 순서로 커밋한다. 5·6단계에서 고친 것이 있으면 그때도 커밋한다. 생략한 단계의 기록은 4·6 기록 커밋에 넣는다.
+4-1 자동 메우기를 했으면 시나리오 추가(`docs:`) → 테스트(`test:`) → 구현을 고쳤으면 `feat:`·`fix:` 순서로 커밋한다. 생략한 단계의 기록은 4·6 기록 커밋에 넣는다.
 
 죽은 뒤에 이어받는 agent는 `git log`만 보면 어디까지 됐는지 안다. 커밋이 쪼개져 있으면 PR도 읽기 쉬워진다 — 시나리오 → 테스트 → 구현 순서가 그대로 보인다.
