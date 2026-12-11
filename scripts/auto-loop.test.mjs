@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  parseBuildOrder, loopAction, nextRow, parsePrereq, decideBase, branchName, precheckReason, parseScope,
+  parseBuildOrder, loopAction, nextRow, parsePrereq, decideBase, branchName, precheckReason, parseScope, parseReviewYellow,
   judgeRows, judgePr, partialDecision, reasonTable, schemaBlock, schemaDiff, progressLine, loopReport,
   parseScenarioOutput, extractJson, overTime, fillPrompt, skipComment, promptBlocks, TIME_BUDGET_MS, COMMANDS,
 } from './auto-loop.mjs'
@@ -128,6 +128,27 @@ test('parseScope: ### 범위 대조 절의 ❌ 줄만 읽고, 목록 대조 안 
   assert.deepEqual(parseScope('### 범위 대조\n- ❌ 목록 밖: x\n\n## 코드 리뷰\n### 범위와 중단 조건\n'), { review: true, present: false }, '코드 리뷰 절 밖의 범위 대조는 세지 않는다')
 })
 
+for (const [issue, summary, yellow] of [
+  [120, '🔴 2 / 🟡 0 / ⚪ 0 · 범위 ❌ 0. 일반 날짜에서는 브라우저와 서버가 같은 기간 상한을 적용한다. SELECT가 인증된 회원의 채널을 한 번에 읽고 ISO 시각·수치만 CSV에 기록하는 흐름을 확인했다. 이전 조회 응답은 다음 조회 효과의 정리에서 취소되고, 콜백도 취소 상태를 검사한다.', 0],
+  [121, '🔴 1 / 🟡 0 / ⚪ 1 · 범위 ❌ 0.', 0],
+  [122, '- **요약** — 🔴 1 / 🟡 0 / ⚪ 0 · 범위 ❌ 0', 0],
+  [123, '🔴 1 / 🟡 1 / ⚪ 0 · 범위 ❌ 0', 1],
+]) {
+  test(`parseReviewYellow: #${issue} 리뷰 요약의 🟡를 읽는다`, () => {
+    assert.equal(parseReviewYellow(DOC(summary)), yellow)
+  })
+}
+
+test('parseReviewYellow: 요약 없이 결함 블록 제목만 있으면 null이다', () => {
+  assert.equal(parseReviewYellow('## 코드 리뷰\n### 🔴 1 — 결함'), null)
+})
+
+test('parseReviewYellow: 뒤의 보안 점검 절은 읽지 않는다', () => {
+  const doc = '## 코드 리뷰\n### 🔴 1 — 결함\n## 보안 점검\n즉시 수정 🔴 0건, 권장 수정 🟡 0건'
+  assert.equal(parseReviewYellow(doc), null)
+  assert.equal(parseReviewYellow(doc + '\n🔴 0 / 🟡 0 / ⚪ 0'), null)
+})
+
 const AGENT = JSON.parse(SCHEMA)
 const CLEAN = { scenarioExit: 0, scope: { review: true, present: true } }
 
@@ -187,7 +208,7 @@ function loopFixture(t, baseFiles = {}) {
   return { git, write, commit, cli }
 }
 
-function judgeFixture(t, { yellow = 0 } = {}) {
+function judgeFixture(t, { yellow = 0, summary } = {}) {
   const fixture = loopFixture(t)
   fixture.write('scenarios/issue-4.md', [
     '## 테스트 시나리오',
@@ -197,7 +218,7 @@ function judgeFixture(t, { yellow = 0 } = {}) {
     '## 코드 리뷰',
     '### 범위 대조',
     '- ✅ 목록 일치',
-    '- **요약** — `🔴 0 / 🟡 ' + yellow + ' / ⚪ 0 · 범위 ❌ 0`',
+    summary ?? '- **요약** — `🔴 0 / 🟡 ' + yellow + ' / ⚪ 0 · 범위 ❌ 0`',
   ].join('\n'))
   fixture.write('feature.test.ts', "test('should work', () => {})\n")
   const judge = (report) => {
@@ -214,6 +235,13 @@ test('judge: 리뷰 🟡가 0이면 Refactor 생략을 통과시킨다', (t) => 
   const { judge } = judgeFixture(t)
   const result = judge({ refactor: 'skipped_no_yellow' })
   assert.equal(result.ok, true)
+  assert.equal(result.next, 'pr-prompt')
+})
+
+test('judge: 접두어 없는 리뷰 요약에서 🟡가 0이면 Refactor 생략을 통과시킨다', (t) => {
+  const { judge } = judgeFixture(t, { summary: '🔴 0 / 🟡 0 / ⚪ 1 · 범위 ❌ 0' })
+  const result = judge({ refactor: 'skipped_no_yellow' })
+  assert.equal(result.ok, true, result.reason)
   assert.equal(result.next, 'pr-prompt')
 })
 

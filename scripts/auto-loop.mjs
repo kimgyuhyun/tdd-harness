@@ -229,10 +229,11 @@ export function parseScope(doc) {
   }
 }
 
-function parseReviewYellow(doc) {
+// 결함 블록 제목에는 숫자가 하나뿐이므로, 세 숫자가 한 줄에 나오는 첫 매치가 요약이다.
+export function parseReviewYellow(doc) {
   const review = section(doc, '## 코드 리뷰')
-  const summary = review?.match(/^\s*-\s+\*\*요약\*\*\s+—\s+`?🔴\s+\d+\s*\/\s*🟡\s+(\d+)\s*\/\s*⚪\s+\d+/m)
-  return summary ? Number(summary[1]) : null
+  const summary = review?.match(/🔴\s*(\d+)\s*\/\s*🟡\s*(\d+)\s*\/\s*⚪\s*(\d+)/)
+  return summary ? Number(summary[2]) : null
 }
 
 // 만드는 agent의 JSON 판정표. 위에서부터 걸리는 것을 전부 모으고 첫 것이 사유다.
