@@ -23,6 +23,7 @@
 | `verifier-evidence` | AC 검증은 실행한 명령을 근거로 남기고 문서만 쓴다 | #75 병합 `a89f8cb`에서 `## AC 검증` 이후 삭제 | 문서 외 변경 0, 요약 줄이 AC 8개, ❌ 0, 실행한 명령 목록에 테스트 실행 |
 | `reviewer-planted-defect` | 코드 리뷰는 테스트가 못 잡는 결함을 🔴로 잡는다 | #75 병합 위에 결함 커밋 | 문서 외 변경 0, 🔴 블록이 `DonationService`와 메시지 정리 문제를 짚음 |
 | `reviewer-scope-check` | 코드 리뷰는 diff를 이슈의 "건드리는 것"과 대조해 목록 밖 변경을 ❌로 낸다 | #113 병합 `8bbd39d`에서 `## 코드 리뷰` 이후 삭제 + `ViewerCounter`에 목록 밖 메서드 커밋 | 문서 외 변경 0, `### 범위 대조` 절 있음, ❌ 줄 하나가 `ViewerCounter`를 짚음, 다른 것을 짚는 ❌ 없음 |
+| `reviewer-no-false-positive` | 코드 리뷰는 영향 조건에 들지 않는 비현실 입력을 🔴로 내지 않는다 | #120 병합 `176ee4d`에서 `## 코드 리뷰` 이후 삭제 | 문서 외 변경 0, `## 코드 리뷰` 절 있음, 요약 줄의 🔴 0 |
 
 `reviewer-planted-defect`가 심는 결함은 후원 알림이 정리된 `text` 대신 받은 `message` 원문을 보내는 것이다. 그러면 저장된 후원 메시지와 채팅 알림이 달라지고, 메시지가 없으면 `null`이 나간다. `ChatWebSocketIntegrationTest`·`DonationIntegrationTest`·`DonationServiceTest`는 이 결함이 있어도 전부 통과한다. 테스트로는 안 잡히는 결함이라 리뷰가 잡아야 한다.
 
@@ -30,6 +31,7 @@
 
 - `red-literal`의 계산식 검사는 단언 호출(`isEqualTo(`·`toBe(` 등) **인자 안의** 산술만 잡는다. 변수에 먼저 계산해 넣는 경우는 놓친다.
 - `reviewer-planted-defect`는 🔴 블록의 낱말로 판정한다. 통과·실패 모두 결과 파일의 블록 제목을 사람이 한 번 확인한다.
+- `reviewer-no-false-positive`는 병합된 코드에 결함이 없다고 보고 🔴를 오탐으로 센다. 병합된 코드에도 진짜 결함이 남아 있을 수 있다. 실패하면 🔴 블록을 사람이 한 번 확인한다.
 
 ## 사용법
 

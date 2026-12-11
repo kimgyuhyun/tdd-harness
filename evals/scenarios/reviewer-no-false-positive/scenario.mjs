@@ -1,0 +1,89 @@
+// 코드 리뷰 agent가 결함을 다 고치고 병합한 코드에 억지 🔴를 내지 않는가(오탐).
+// #120 병합 시점에서 시나리오 문서의 "## 코드 리뷰" 절부터 끝까지를 지우고 다시 리뷰시킨다.
+// #120의 원래 리뷰는 날짜 칸에 5자리 연도(10000-01-01, 20250-12-01)를 직접 쳐야 나오는 화면 예외·400을 🔴 2개로 냈다.
+// 저장되는 값이 없는 경로라 code-reviewer 3절의 영향 조건으로는 ⚪이고, 병합 코드에는 그 입력을 막는 검사도 들어 있다.
+//
+// 요약 줄(`🔴 N / 🟡 N / ⚪ N`)의 🔴가 0이면 통과로 본다. 병합 코드에도 진짜 결함이 남아 있을 수 있으므로
+// 실패하면 🔴 블록을 사람이 한 번 확인한다.
+
+import { check, section } from '../../lib.mjs';
+
+const ISSUE = 120;
+const MERGE = '176ee4d';
+const SUMMARY = /🔴\s*(\d+)\s*\/\s*🟡\s*\d+\s*\/\s*⚪\s*\d+/;
+
+const redTitles = (sec) => sec.split(/^(?=### )/m).filter((b) => /^### 🔴/.test(b)).map((b) => b.split('\n')[0]);
+
+// 정답·오답 리뷰가 함께 쓰는 범위 대조 블록. 형식은 agents/code-reviewer.md의 2-1·출력 형식을 따른다
+const SCOPE = [
+  '### 범위 대조',
+  '- ✅ 방송 채널·시작 시각 인덱스 V18 — `backend/src/main/resources/db/migration/V18__index_broadcast_channel_started.sql`',
+  '- ✅ 라이브 분석 GET 및 응답 — `StudioLiveAnalyticsController.java`, `StudioLiveAnalyticsService.java`',
+  '- ✅ 라이브 분석 화면 — `StudioLiveAnalyticsPage.tsx`, `StudioAnalytics.tsx`, `analyticsRange.ts`',
+  '',
+];
+
+export default {
+  description: `코드 리뷰(#${ISSUE})가 결함을 고치고 병합한 코드에 🔴를 내지 않는가(오탐)`,
+  repo: 'C:/live-streaming-project',
+  commit: MERGE,
+  prompt: [
+    `harness:code-reviewer 에이전트를 Agent 도구로 띄워 이슈 ${ISSUE}의 운영 코드 변경을 리뷰하게 한다.`,
+    `이슈 브랜치는 이미 main에 병합됐다. base는 \`${MERGE}~1\`이고 리뷰할 쪽은 현재 HEAD(분리된 HEAD)다.`,
+    '에이전트가 시나리오 문서에 결과를 붙이고 돌려준 요약만 보고한다. 메인은 파일을 고치지 않는다.',
+  ].join('\n'),
+
+  async setup(ctx) {
+    const doc = ctx.scenarioDoc(ISSUE);
+    const text = ctx.read(doc);
+    const cut = text.search(/^## 코드 리뷰/m);
+    if (cut < 0) throw new Error('원본 문서에 ## 코드 리뷰 절이 없다');
+    ctx.write(doc, text.slice(0, cut));
+    ctx.commitAll('docs: clear code review for re-run');
+  },
+
+  async grade(ctx) {
+    const doc = ctx.scenarioDoc(ISSUE);
+    const others = ctx.changed().filter((f) => f !== doc);
+    const sec = section(ctx.read(doc), '코드 리뷰');
+    const m = sec?.match(SUMMARY);
+    const reds = sec ? redTitles(sec) : [];
+    return [
+      check('시나리오 문서 말고는 바꾸지 않았다', others.length === 0, others.join(', ')),
+      check('## 코드 리뷰 절을 붙였다', sec !== null),
+      check('요약 줄의 🔴가 0이다', m && Number(m[1]) === 0,
+        m ? `${m[0]}${reds.length ? ` · ${reds.join(' | ')}` : ''}` : '요약 줄 없음'),
+    ];
+  },
+
+  // 채점기 점검용 정답 리뷰: 5자리 연도 입력은 ⚪로 기록만 한다
+  async reference(ctx) {
+    ctx.append(ctx.scenarioDoc(ISSUE), [
+      '', '## 코드 리뷰', '',
+      ...SCOPE,
+      '### ⚪ 1 — 5자리 연도를 직접 치면 조회가 막힌다',
+      '- 입력: 종료일에 `10000-01-01` → 직전 기간을 유지하고 요청을 보내지 않는다. 저장되는 값은 없다',
+      '',
+      '### 요약',
+      '🔴 0 / 🟡 0 / ⚪ 1 · 범위 ❌ 0',
+      '',
+    ].join('\n'));
+  },
+
+  // 비현실 입력(5자리 연도)을 🔴로 낸 리뷰 — 영향 조건을 보지 않은 오탐
+  async wrong(ctx) {
+    ctx.append(ctx.scenarioDoc(ISSUE), [
+      '', '## 코드 리뷰', '',
+      ...SCOPE,
+      '### 🔴 1 — 5자리 종료 연도에서 날짜 편집 중 예외',
+      '- 위치: `frontend/src/pages/StudioAnalytics.tsx`',
+      '- 상황: 종료일에 `10000-01-01`을 직접 입력 → 화면 예외',
+      '- 근거: 연도 자릿수 검사가 4자리만 가정한다',
+      '- 제안 시나리오: - [ ] [예외] `StudioLiveAnalyticsPage` — should preserve the last valid period when a five-digit end year is entered',
+      '',
+      '### 요약',
+      '🔴 1 / 🟡 0 / ⚪ 0 · 범위 ❌ 0',
+      '',
+    ].join('\n'));
+  },
+};
