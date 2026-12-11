@@ -164,13 +164,9 @@ grep -rnE 'console[.](log|info|debug)' {srcGlobs} | grep -v '{generatedGlobs}'
 
 `{verify}`가 **한 번에 통과하고 그 뒤로 아무것도 고치지 않았으면** 지금 코드의 지문을 구한다.
 
-```bash
-i=$(mktemp -u); GIT_INDEX_FILE=$i git add -A -- . ':!{scenariosDir}' && GIT_INDEX_FILE=$i git write-tree; rm -f "$i"
-```
+이때 `node "${CLAUDE_PLUGIN_ROOT}/scripts/code-fingerprint.mjs"`를 돌린다(Codex의 하네스 루트는 `C:/tdd-harness`). 검증한 작업 트리의 지문을 남겨 create-pr에서 같은 코드의 검증을 반복하지 않게 한다. 성공하면 `## 보안 점검` 절 끝에 `전체 검증: {verify} 통과, 코드 지문 {해시}`로 적는다.
 
-작업 트리의 파일(추적 안 하는 새 파일 포함, `.gitignore` 대상과 `{scenariosDir}` 제외)로 트리 해시를 만든다. 임시 인덱스를 써서 실제 인덱스는 건드리지 않는다. 결과를 `## 보안 점검` 절 끝에 `전체 검증: {verify} 통과, 코드 지문 {해시}`로 적는다.
-
-create-pr은 같은 명령으로 지문을 다시 구해 같으면 `{verify}`를 건너뛴다. 이 사이의 커밋(시나리오 문서의 검증·리뷰·보안 점검 기록, 6단계 수정)은 코드를 바꾸지 않거나 이미 검증한 코드라 지문이 그대로다. 깨진 것을 고쳤거나 다시 돌린 것이 파일 일부뿐이면 **지문을 적지 않는다** — create-pr이 `{verify}`를 전부 돌린다.
+create-pr은 이 지문으로 검증을 재사용할지 판정한다. 이 사이의 커밋(시나리오 문서의 검증·리뷰·보안 점검 기록, 6단계 수정)은 코드를 바꾸지 않거나 이미 검증한 코드라 지문이 그대로다. 깨진 것을 고쳤거나 다시 돌린 것이 파일 일부뿐이면 **지문을 적지 않는다** — create-pr이 `{verify}`를 전부 돌린다.
 
 ---
 

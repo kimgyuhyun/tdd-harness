@@ -27,7 +27,7 @@ k6는 `thresholds`에 선언하면 실패 시 종료 코드로 판정된다. 기
 
 측정이 끝나면 이슈의 "결과별 행동"에서 해당 줄만 실행한다. 거기에 없는 후속 이슈는 만들지 않는다. 남길 개선(튜닝, 측정 도구 개선, 조건 추가)은 결과 문서의 "다음 조치"에 적고, 이슈로 열 때는 본문 첫 줄에 `ADR 변경: 없음`을 적고 `backlog` 라벨을 단다. 빌드 순서에 넣는 후속 이슈는 `ADR 변경: ADR-{번호} → {대안}`이 있는 것뿐이고, 그 판단은 사람에게 확인받는다.
 
-배포 전 실행기는 새로 짜지 않고 `templates/pre-deploy-run.sh`(이 스킬 폴더)를 복사해 TODO만 채운다. 실행기는 단계를 `perf-guard preflight --stage`로 선언한다. 배포 전 단계에서 다른 모드나 상한을 넘는 회차(스모크 2·목표 부하 1·전후 비교 2, 합계 5)를 돌리려 하거나, 첫 회차부터 예산의 1.5배(최대 45분)가 흘렀으면 preflight가 멈춘다. 시간 상한은 `RERUN_REASON`으로도 넘지 못한다(아래 "재발 방지").
+배포 전 실행기는 새로 짜지 않고 `templates/pre-deploy-run.sh`(이 스킬 폴더)를 복사해 TODO만 채운다. 실행기 맨 앞의 `perf-guard preflight --stage`가 배포 전의 모드·회차·시간 상한을 판정해 구조 확인의 범위를 지킨다. 시간 상한은 `RERUN_REASON`으로도 넘지 못한다(아래 "재발 방지").
 
 ## 순서
 
@@ -165,7 +165,7 @@ k6는 `thresholds`에 선언하면 실패 시 종료 코드로 판정된다. 기
 | 시점 | 명령 | 막는 것 | 실패하면 |
 | --- | --- | --- | --- |
 | 코드를 쓸 때(검증 단계) | `perf-guard.mjs lint` | 알려진 나쁜 패턴: 부하 스크립트 setup의 로그인, 30초 이상 대기(k6 스크립트·셸 모두), preflight·prep-ratio를 부르지 않는 k6 실행기, 실패를 0으로 채움, 예산 시작을 매번 새로 잡음, DB 클라이언트를 세 군데 넘게 띄움, `inherit_errexit` 없는 `set -e`, 전역 `MSYS_NO_PATHCONV`, 측정 compose의 고정 이미지 이름, 끝 시각을 찍지 않는 setup, 배포 전 실행기의 계단·드라이런·반복 판정 모드 분기(`pre-deploy-modes`). `docs/result/issues.md`·`build-order.md`가 있으면 빌드 순서 주 표의 남은 측정 이슈에 "측정 설계" 칸이나 본문 첫 줄 `ADR 변경: ADR-x → 대안`이 없는 것, `ADR 변경: 없음`인 후속 이슈(`plan-measurement`) | 종료 1. 커밋·PR 전에 고친다 |
-| 측정을 시작할 때(실행기 맨 앞) | `perf-guard.mjs preflight` | lint + 다른 측정 스택이 떠 있음 + 돌고 있는 테스트·빌드 워커·이미지 빌드·다른 k6 + 쓸 수 있는 스택을 두고 이유 없이 새로 띄움 + 측정 단계 위반(배포 전인데 `smoke`·`target`·`compare` 밖의 모드, 세 번째 `smoke`, 두 번째 `target`, 세 번째 `compare`, 여섯 번째 회차, 30분 넘는 예산, 첫 회차부터 예산의 1.5배가 흐름 / 배포 후인데 대상이 이 PC) | 종료 30~34. 회차를 하나도 돌지 않는다 |
+| 측정을 시작할 때(실행기 맨 앞) | `perf-guard.mjs preflight` | lint + 다른 측정 스택이 떠 있음 + 돌고 있는 테스트·빌드 워커·이미지 빌드·다른 k6 + 쓸 수 있는 스택을 두고 이유 없이 새로 띄움 + 측정 단계 위반(배포 전 모드·회차·예산 상한 또는 배포 후 로컬 대상) | 종료 30~34. 회차를 하나도 돌지 않는다 |
 | 이슈를 열 때(금지 명령 훅) | `perf-guard.mjs issue-check` | `gh issue create`의 제목·본문(`--body-file`이면 그 파일)이 측정 관련인데 "측정 설계" 칸도 본문 첫 줄 `ADR 변경:`도 없음, `ADR 변경: 없음`인데 `backlog` 라벨이 없음. 하네스 `blockedCommands`에 `check`로 건다 | 훅이 명령을 막는다 |
 | 스모크 뒤(실행기) | `perf-guard.mjs prep-ratio` | 형태와 상관없이 회차 안의 준비(부하 앞뒤)가 본 측정 1회 부하의 20%를 넘음 | 종료 1. 본 측정 전에 준비를 줄인다 |
 
@@ -177,7 +177,7 @@ lint는 이미 아는 패턴만 잡는다. 새로운 형태의 반복 준비는 
 - **검증 단계:** 프로젝트의 검증 명령(하네스 `verify`, CI)에 `node C:/tdd-harness/skills/load-test/scripts/perf-guard.mjs lint`를 더한다
 - **커밋 훅:** 검증 단계를 거치지 않는 커밋(설정 작업을 main에 바로 합칠 때, 터미널에서 직접 한 커밋)도 거르도록, `perf/`가 바뀐 커밋이면 lint를 돌리는 git pre-commit 훅을 둔다(`.githooks/pre-commit` + 클론마다 `git config core.hooksPath .githooks`). git 훅은 Claude Code·Codex·사람의 커밋에 모두 걸린다. `--no-verify`로 건너뛸 수 있으므로 검증 단계의 lint를 빼지 않는다
 - **손으로 띄우는 부하 막기:** 실행기를 거치지 않으면 preflight·prep-ratio가 돌지 않는다. 에이전트의 명령 차단 훅(하네스 `blockedCommands`)에 `k6 run`을 막는 규칙을 두고, 스택당 한 번 하는 준비 스크립트(`*prepare.js`)만 예외로 둔다. 사람이 터미널에서 직접 치는 명령은 이 훅이 보지 않는다
-- **측정 후속 이슈 막기:** 같은 훅에 `{"pattern": "\bgh\b.*\bissue\s+create\b", "check": "node C:/tdd-harness/skills/load-test/scripts/perf-guard.mjs issue-check"}` 규칙을 둔다. 패턴이 맞으면 명령 전체를 `issue-check`에 넘기고, 측정 관련 이슈인데 "측정 설계" 칸이나 첫 줄 `ADR 변경:`이 없으면 막는다. 빌드 순서 주 표는 lint(`plan-measurement`)가 본다. 커밋 훅은 `docs/result/`가 바뀐 커밋에도 lint를 돌린다
+- **측정 후속 이슈 막기:** 같은 훅에 `{"pattern": "\bgh\b.*\bissue\s+create\b", "check": "node C:/tdd-harness/skills/load-test/scripts/perf-guard.mjs issue-check"}` 규칙을 둔다. `block-commands.mjs`가 이슈 등록 전 `issue-check`를 호출해 측정 목적이나 후속 결정이 빠진 채 이슈가 열리는 것을 막는다. 빌드 순서 주 표는 lint(`plan-measurement`)가 본다. 커밋 훅은 `docs/result/`가 바뀐 커밋에도 lint를 돌린다
 - **실행기:** 측정을 시작하는 모든 모드(스모크·드라이런·본 측정·재개)의 맨 앞에서 `preflight --stage <pre-deploy|post-deploy> --mode <모드> --project <측정 compose 프로젝트> --prefix <측정 프로젝트 공통 접두사> --out <결과 폴더>/host-before-<모드>.txt`를 부르고, 0이 아니면 그 코드로 멈춘다. 배포 전이면 `--budget-min <계획 예산 분>`을, 배포 후면 `--target <배포한 서버 주소>`를 더한다. preflight는 통과한 모드를 결과 폴더의 `preflight-runs.txt`에 적어 회차 수를 센다. 그래서 배포 전 단계에서는 회차마다 preflight를 부른다. 앞 회차가 도구 문제로 무효였으면 `RERUN_REASON`에 이유를 넣고 다시 돈다. 새 스택을 일부러 띄웠으면(예: 마이그레이션 전 기준선에 빈 DB가 필요) `NEW_STACK_REASON`에 이유를 넣어 기록에 남긴다. k6를 띄우는 셸 스크립트 파일 안에 `perf-guard`·`preflight`·`prep-ratio` 호출이 없으면 lint(`runner-guards`)가 막는다. 회차 하나만 도는 실행기를 상위 실행기가 부르는 구조라도, k6를 띄우는 그 파일에서 부른다(회차마다 preflight와 prep-ratio를 돌려도 된다 — preflight는 약 3초)
 - **회차 메타:** 실행기가 `started`(회차 시작), `load_start`(setup이 일을 하면 k6가 찍은 `setup done` 시각, 아니면 k6를 띄운 시각), `load_end`(k6 종료), `ended`(뒤처리 끝)를 ISO 시각으로 남긴다. 일을 하는 k6 setup은 끝에 `setup done <ISO>`를 찍는다
 - **스모크 뒤:** `prep-ratio --load-seconds <본 측정 회차 중 가장 짧은 부하 초> <스모크 meta.txt들>`. 실패하면 본 측정으로 넘어가지 않는다

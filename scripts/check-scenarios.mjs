@@ -7,6 +7,7 @@
 //
 // 사용법
 //   node check-scenarios.mjs <이슈번호> [base|range]
+//   node check-scenarios.mjs <이슈번호> --collected <러너가 수집한 이슈 테스트 수>
 //
 //   node check-scenarios.mjs 32                    # baseBranch(없으면 main)와 갈라진 뒤 ~ 워킹트리
 //   node check-scenarios.mjs 32 develop            # develop 과 갈라진 뒤 ~ 워킹트리
@@ -34,10 +35,12 @@ process.on('uncaughtException', (e) => {
   process.exit(2);
 });
 
-const [issue, rangeArgIn] = process.argv.slice(2);
+const [issue, mode, collectedArg] = process.argv.slice(2);
+const collected = mode === '--collected' ? Number(collectedArg) : null;
 
-if (!issue || !/^\d+$/.test(issue)) {
-  console.error('사용법: node check-scenarios.mjs <이슈번호> [base|range]');
+if (!issue || !/^\d+$/.test(issue) ||
+    (collected !== null && (!/^\d+$/.test(collectedArg ?? '') || !Number.isSafeInteger(collected)))) {
+  console.error('사용법: node check-scenarios.mjs <이슈번호> [base|range | --collected <수집한 테스트 수>]');
   process.exit(2);
 }
 
@@ -62,9 +65,8 @@ if (!scenariosDir) {
 
 // range 해석 — ".." 가 있으면 그 범위의 커밋만 본다. 없으면 base 로 보고
 // base 와 갈라진 지점부터 워킹트리까지 본다. 인자가 없으면 설정의 baseBranch(없으면 main).
-const rangeArg = rangeArgIn || cfg.baseBranch || 'main';
+const rangeArg = mode || cfg.baseBranch || 'main';
 const isRange = rangeArg.includes('..');
-const diffArg = isRange ? rangeArg : git(['merge-base', rangeArg, 'HEAD']).trim();
 const label = isRange ? rangeArg : `${rangeArg}...워킹트리`;
 const headRef = isRange ? rangeArg.split(/\.\.\.?/)[1] || 'HEAD' : null;
 
@@ -149,6 +151,14 @@ if (scenarios.length === 0) {
   );
   process.exit(2);
 }
+
+if (collected !== null) {
+  const matches = collected === scenarios.length;
+  console.log(`이슈 #${issue} · 시나리오 ${scenarios.length} · 수집한 테스트 ${collected}${matches ? '' : ' · 개수 불일치'}`);
+  process.exit(matches ? 0 : 1);
+}
+
+const diffArg = isRange ? rangeArg : git(['merge-base', rangeArg, 'HEAD']).trim();
 
 // git pathspec 이라 * 가 폴더를 넘는다 (apps/api/*.spec.ts 는 그 아래 전부). 문자열 하나도 받는다.
 const TEST_GLOBS = [].concat(cfg.testGlobs?.length ? cfg.testGlobs : ['*.test.ts', '*.test.tsx']);
