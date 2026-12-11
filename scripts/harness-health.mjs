@@ -113,26 +113,49 @@ function parseScenario(text, path, issue) {
 
 function groupSkipComments(comments, reasons, list, take) {
   const groups = new Map()
+  const resolved = new Map()
+  const unreadable = new Map()
+  const issuesWithSkip = new Set()
+  let total = 0
   for (const { body, issue_url, html_url } of comments) {
-    const issue = /\/issues\/(\d+)$/.exec(issue_url)?.[1]
-    if (!issue || html_url?.includes('/pull/') || typeof body !== 'string') continue
-    const [first, ...lines] = body.split(/\r?\n/)
-    if (first !== '자율 루프(/harness:tdd-auto-loop)가 이 이슈를 건너뛰었다.') continue
-    const code = lines.map((line) => /^- 사유: `([^`]+)`(?:[ \t]|$)/.exec(line)?.[1]).find(Boolean)
-    if (!code) continue
+    const issue = Number(/\/issues\/(\d+)$/.exec(issue_url)?.[1])
+    if (!issue || html_url?.includes('/pull/') || typeof body !== 'string' || !/\bSKIP\b/.test(body)) continue
+    const first = body.trimStart().split(/\r?\n/, 1)[0]
+    // 정정 댓글은 앞선 실행의 판정을 설명한다.
+    if (/\bSKIP\s+판정\s+정정/u.test(first)) continue
+
+    const explicit = /^-\s*사유:\s*`([^`]+)`/m.exec(body)?.[1]
+    const code = reasons.has(explicit) ? explicit : body.match(/\b[a-z][a-z0-9_]*\b/g)?.find((word) => reasons.has(word))
+    if (/\bSKIP\s+해소(?:[\s:：—-]|$)/u.test(first)) {
+      if (code) {
+        if (!resolved.has(code)) resolved.set(code, new Set())
+        resolved.get(code).add(issue)
+      }
+      continue
+    }
+    if (!code) {
+      if (!unreadable.has(issue)) unreadable.set(issue, { issue, count: 0, codes: new Set() })
+      const entry = unreadable.get(issue)
+      entry.count++
+      if (explicit) entry.codes.add(explicit)
+      continue
+    }
     if (!groups.has(code)) groups.set(code, { code, count: 0, issues: new Set() })
     const group = groups.get(code)
     group.count++
-    group.issues.add(Number(issue))
+    group.issues.add(issue)
+    issuesWithSkip.add(issue)
+    total++
   }
-  const sorted = [...groups.values()].map(({ code, count, issues }) => ({
-    code, count, issues: take([...issues].sort((a, b) => a - b)), issueCount: issues.size,
-  })).sort((a, b) => b.count - a.count || a.code.localeCompare(b.code))
+  const sorted = [...groups.values()].map(({ code, count, issues }) => {
+    const shown = take([...issues].sort((a, b) => a - b))
+    return { code, count, issues: shown, issueCount: issues.size, resolvedIssues: shown.filter((issue) => resolved.get(code)?.has(issue)) }
+  }).sort((a, b) => b.count - a.count || a.code.localeCompare(b.code))
+  const unreadableRows = [...unreadable.values()].map((row) => ({ ...row, codes: [...row.codes].sort() }))
+    .sort((a, b) => b.count - a.count || a.issue - b.issue)
   return {
-    status: 'ok',
-    total: sorted.reduce((sum, row) => sum + row.count, 0),
-    codes: list(sorted.filter(({ code }) => reasons.has(code))),
-    unknownCodes: list(sorted.filter(({ code }) => !reasons.has(code))),
+    status: 'ok', total, issueCount: issuesWithSkip.size, codes: list(sorted),
+    unreadable: { count: unreadableRows.reduce((sum, row) => sum + row.count, 0), ...list(unreadableRows) },
   }
 }
 
@@ -286,16 +309,19 @@ export function formatReport({ base, documents, skip, ac, review, existing, yell
     for (const row of group.rows) lines.push(indent + render(row))
     if (group.total > group.rows.length) lines.push(indent + '… 외 ' + (group.total - group.rows.length) + '개')
   }
-  function skipRow({ code, count, issues, issueCount }) {
+  function skipRow({ code, count, issues, issueCount, resolvedIssues }) {
     const rest = issueCount - issues.length
-    return `${code} ${count}회 · ${issues.map((issue) => '#' + issue).join(' ')}${rest ? ' 외 ' + rest + '개' : ''}`
+    const labeled = issues.map((issue) => '#' + issue + (resolvedIssues.includes(issue) ? ' (해소됨)' : ''))
+    return `${code} ${count}회 · ${labeled.join(' ')}${rest ? ' 외 ' + rest + '개' : ''}`
   }
   lines.push('\n1. SKIP 사유')
   if (skip.status !== 'ok') lines.push('  ' + skip.message)
   else {
-    lines.push(`  총 ${skip.total}회`)
+    lines.push(`  총 ${skip.total}회 (${skip.issueCount}개 이슈)`)
     rows(skip.codes, skipRow)
-    rows(skip.unknownCodes, (row) => '표에 없는 코드 · ' + skipRow(row))
+    lines.push(`  코드 못 읽음 ${skip.unreadable.count}개`)
+    rows(skip.unreadable, ({ issue, count, codes }) =>
+      `#${issue} ${count}회${codes.length ? ' · 표에 없는 코드 ' + codes.join(' ') : ''}`, '    ')
   }
 
   lines.push(`\n2. AC 재검증 · 재검증 있는 이슈 ${ac.issues.total}개 · 재검증 0회 ${ac.zero}개 · 기록 없음 ${ac.missing}개`)

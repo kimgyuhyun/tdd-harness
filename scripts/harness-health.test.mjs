@@ -140,24 +140,71 @@ test('리팩터 표준 제목과 네 가지 변형을 문서별로 세고 기본
   for (const row of all.variants.rows) assert.equal(row.documents, 1)
 })
 
-test('표에 있는 SKIP 사유와 없는 코드 및 관련 이슈를 각각 센다', (t) => {
+test('현재 SKIP 형식은 앞에 메모가 있어도 세고 미등록 코드는 따로 알린다', (t) => {
   const f = fixture(t)
-  const comment = (issue, reason) => ({
-    issue_url: `https://api.github.com/repos/owner/repo/issues/${issue}`,
-    body: skipComment({ issue, reason }),
-  })
   const report = f.report({
-    run(command, args, options) {
-      if (command !== 'gh') return spawnSync(command, args, options)
-      assert.deepEqual(args, ['api', '--paginate', '--slurp', 'repos/{owner}/{repo}/issues/comments?per_page=100'])
-      const edited = { ...comment(8, 'no_ac'), body: '사람이 쓴 메모\n' + comment(8, 'no_ac').body }
-      return { status: 0, stdout: JSON.stringify([[comment(4, 'no_ac'), edited], [comment(8, 'new_code')]]) }
-    },
+    run: commentsRun([
+      [issueComment(4, skipComment({ issue: 4, reason: 'no_ac' })),
+        issueComment(8, '사람이 쓴 메모\n' + skipComment({ issue: 8, reason: 'no_ac' }))],
+      [issueComment(8, skipComment({ issue: 8, reason: 'new_code' }))],
+    ]),
   })
   assert.equal(report.skip.total, 2)
-  assert.deepEqual(report.skip.codes.rows[0], { code: 'no_ac', count: 1, issues: [4], issueCount: 1 })
-  assert.deepEqual(report.skip.unknownCodes.rows[0], { code: 'new_code', count: 1, issues: [8], issueCount: 1 })
-  assert.match(formatReport(report), /표에 없는 코드.*new_code/)
+  assert.equal(report.skip.issueCount, 2)
+  assert.deepEqual(report.skip.codes.rows, [{ code: 'no_ac', count: 2, issues: [4, 8], issueCount: 2, resolvedIssues: [] }])
+  assert.deepEqual(report.skip.unreadable, { count: 1, total: 1, rows: [{ issue: 8, count: 1, codes: ['new_code'] }] })
+  assert.match(formatReport(report), /코드 못 읽음 1개[\s\S]*#8.*표에 없는 코드.*new_code/)
+})
+
+function issueComment(issue, body) {
+  return { issue_url: 'https://api.github.com/repos/owner/repo/issues/' + issue, body }
+}
+
+function commentsRun(pages) {
+  return (command, args, options) => {
+    if (command !== 'gh') return spawnSync(command, args, options)
+    assert.deepEqual(args, ['api', '--paginate', '--slurp', 'repos/{owner}/{repo}/issues/comments?per_page=100'])
+    return { status: 0, stdout: JSON.stringify(pages) }
+  }
+}
+
+test('실제 SKIP 코멘트 네 형식으로 네 이슈의 실행 다섯 번을 센다', (t) => {
+  const f = fixture(t)
+  const report = f.report({
+    run: commentsRun([[
+      issueComment(38, '## 자율 루프 결과: SKIP `red_has_passing_test`'),
+      issueComment(38, '## SKIP 해소: `red_has_passing_test`'),
+      issueComment(64, '- 결과: **SKIP**\n- 사유: `tests_failing`\nSKIP `tests_failing`'),
+      issueComment(64, '- 결과: **SKIP**\n- 사유: `ac_gap`'),
+      issueComment(65, '## TDD auto-loop 결과: SKIP\n- 사유: `red_has_passing_test` — 초기 Red'),
+      issueComment(65, '## #65 SKIP 판정 정정\n`red_has_passing_test`에 따라 SKIP 판정을 유지합니다.'),
+      issueComment(120, '`SKIP (tests_failing)`로 #120 실행을 종료했습니다.'),
+    ]]),
+  })
+  assert.equal(report.skip.total, 5)
+  assert.equal(report.skip.issueCount, 4)
+  assert.deepEqual(report.skip.codes.rows, [
+    { code: 'red_has_passing_test', count: 2, issues: [38, 65], issueCount: 2, resolvedIssues: [38] },
+    { code: 'tests_failing', count: 2, issues: [64, 120], issueCount: 2, resolvedIssues: [] },
+    { code: 'ac_gap', count: 1, issues: [64], issueCount: 1, resolvedIssues: [] },
+  ])
+  assert.equal(report.skip.unreadable.count, 0)
+  assert.match(formatReport(report), /#38 \(해소됨\) #65/)
+})
+
+test('SKIP인데 읽을 수 있는 코드가 없으면 댓글 수와 이슈를 표시한다', (t) => {
+  const f = fixture(t)
+  const report = f.report({
+    run: commentsRun([[
+      issueComment(63, '## 결과: SKIP\n사유를 적지 않았다.'),
+      issueComment(63, 'SKIP 두 번째 실행.'),
+      issueComment(31, '이번에는 SKIPPING으로 표기했다.'),
+      { ...issueComment(32, 'SKIP tests_failing'), html_url: 'https://github.com/owner/repo/pull/32#issuecomment-1' },
+    ]]),
+  })
+  assert.equal(report.skip.total, 0)
+  assert.deepEqual(report.skip.unreadable, { count: 2, total: 1, rows: [{ issue: 63, count: 2, codes: [] }] })
+  assert.match(formatReport(report), /코드 못 읽음 2개[\s\S]*#63.*2회/)
 })
 
 test('gh 실패는 SKIP만 건너뛰고 장부 설정이 없는 CLI도 0으로 끝난다', (t) => {
