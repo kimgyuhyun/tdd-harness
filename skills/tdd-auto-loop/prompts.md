@@ -237,10 +237,10 @@ agent는 턴마다 그때까지 쌓인 대화 전체를 다시 읽는다. 그래
 | 5     | Refactor를 수행했고 롤백 후에도 테스트가 깨져 있는가 | `refactor_broke_tests` |
 | 6     | 스캔을 수행했고 `blocking` 항목이 있는가 | `security_blocking` |
 | 6     | 스캔을 생략해도 security-review 8단계의 전체 검증·코드 지문 절차를 수행했는가 | security-review 8단계와 create-pr 3단계를 따른다 |
-| 6 (judge) | `security-scope` 재계산에서 스캔이 필요한데 생략 보고를 했는가 | `report.md`의 필수 보안 스캔 누락 사유로 SKIP |
 | 7 (PR agent) | commitlint · E2E · push            | 각각 `*_failed`        |
 
 PR 요청 전 `auto-loop.mjs judge N --json`이 Refactor 생략 보고를 검증한다 — 리뷰 기록으로 생략할 근거를 확인하기 위해서다.
+PR 요청 전 같은 `judge`가 보안 스캔 생략 보고도 검증한다 — 실제 변경에 필요한 스캔을 빠뜨리지 않기 위해서다.
 
 Red 통과 판정과 예외 처리는 `../tdd-red/SKILL.md`의 「4. 이번 이슈의 테스트가 모두 실패하는지 확인한다」를 따른다. 예외 처리는 `## Red 기록`과 PR 본문에 남고, 검증자가 그 테스트의 단언을 집중해서 본다.
 
