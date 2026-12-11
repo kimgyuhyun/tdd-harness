@@ -27,3 +27,14 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 | `gradlew` | `~/.gradle` 잠금 파일 권한 거부 |
 
 이 오류를 샌드박스 안에서 보고 `gh_unauthenticated`·`docker_off` 같은 사유로 SKIP하지 않는다. 샌드박스 밖으로 다시 돌린 뒤에도 실패하면 그때가 진짜 사유다. 자동 검토가 요청을 거부하면 그 거부 사유를 적고 SKIP한다. 전체 접근으로 바꾸거나 Codex를 다른 설정으로 다시 띄우는 요청은 하지 않는다(자동 검토가 거부한다).
+
+## Windows에서 읽기 전용 검수 실행
+
+하위 에이전트가 `app runtime provisioning service is unavailable; refusing helper fallback`으로 멈추고 Windows 샌드박스 로그에 `protected Core registration is missing or out of date`가 있으면 `elevated`의 Registered Core 등록을 확인한다. 서비스가 실행 중이어도 등록이 없으면 하위 에이전트가 읽기 명령을 시작하지 못한다.
+
+MXC를 지원하는 PC에서는 검수 대상 프로젝트 루트에서 아래처럼 실행한다. `검수-요청.txt`에는 커스텀 `issue-checker`를 한 번 띄우라는 지시와 검수 입력을 담는다. `-c windows.sandbox=mxc`는 이번 실행에만 적용되고, `--sandbox read-only`는 하위 에이전트에도 적용된다.
+
+```powershell
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+Get-Content -Raw -Encoding UTF8 -LiteralPath '검수-요청.txt' | codex -c windows.sandbox=mxc -c 'approval_policy="never"' exec --ephemeral --sandbox read-only -C $PWD.Path -
+```
