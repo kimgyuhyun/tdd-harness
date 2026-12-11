@@ -19,6 +19,7 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 
 | 명령 | 샌드박스 안에서 보이는 오류(가짜) |
 | --- | --- |
+| `node …/scripts/auto-loop.mjs` (`report` 말고 전부) | 안에서 `gh`·`git fetch`·`git pull`·`docker`를 부른다. 아래 오류가 JSON의 `error`·`stop`이나 `gh_unauthenticated`·`docker_off`로 나온다 |
 | `gh` 전부 | "토큰이 유효하지 않다", `api.github.com` 연결 실패, DLL 초기화 실패 — 키링·네트워크가 막힌 것이다 |
 | `git fetch`·`git pull`·`git push` | `.git/FETCH_HEAD` 권한 거부, 원격 연결 실패 |
 | `docker`·`docker compose`, Testcontainers를 쓰는 테스트(`{test}`·`{testFiles}`·`{testFile}`·`{verify}`) | Docker 엔진 파이프 `Access is denied` |
