@@ -75,13 +75,7 @@ sed -n '/^## 테스트 시나리오/,/^## /p' {scenariosDir}/issue-{N}.md | grep
 
 두 숫자가 다르면 **테스트가 수집(collect)되지 않은 것**이다. 대개 import 대상 모듈이 없어서 파일 전체가 로드에 실패한 경우다. 이때는 시그니처만 있는 stub 파일을 만들어 전체 테스트가 인식되게 한다.
 
-```typescript
-export class XxxService {
-  async method(param: Type): Promise<Result> {
-    throw new Error('not implemented');
-  }
-}
-```
+stub은 시그니처대로 만들고 본문은 `not implemented` 예외만 던진다. 문법·파일 위치·예외 형식은 {conventions}를 따른다.
 
 **이 단계를 건너뛰면 "28개 중 5개 통과"라고 보고하는데 실제로는 23개가 실행조차 안 된 상태**가 된다. 숫자가 맞는지 먼저 확인한다.
 

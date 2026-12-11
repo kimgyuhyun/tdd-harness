@@ -62,25 +62,16 @@ cat .claude/harness.json
 
 ## stub 규칙
 
-**stub = 시그니처만 있고 본문이 없는 껍데기.** Red 단계에서 만드는 유일한 구현 파일이다.
-
-```typescript
-// src/auth/auth.service.ts
-export class AuthService {
-  async verifyCode(email: string, code: string): Promise<VerifyResult> {
-    throw new Error('not implemented');
-  }
-}
-```
+**stub은 Red 단계에서 만드는 유일한 구현 파일이다.** 문법·파일 위치·예외 형식은 {conventions}를 따른다.
 
 지킬 것:
 
 - **시그니처는 `issue-{N}.md`에 승인된 것을 그대로** 옮긴다. 여기서 바꾸지 않는다
-- 본문은 `throw new Error('not implemented')` 하나뿐이다
+- 본문은 `not implemented` 예외만 던진다
 - 조건문·계산·DB 호출을 **한 줄도 쓰지 않는다.** 한 줄이라도 쓰면 그건 Green 단계다
-- 타입·zod 스키마·enum은 stub에 포함해도 된다. 이것들이 없으면 테스트가 컴파일되지 않는다
+- 타입·검증 스키마·enum은 stub에 포함해도 된다. 이것들이 없으면 테스트가 컴파일되지 않는다
 
-`throw`를 쓰는 이유: 아무것도 안 하고 `undefined`를 반환하면 어떤 테스트는 우연히 통과할 수 있다. 던지면 반드시 실패한다.
+빈 값이나 기본값을 반환하면 어떤 테스트는 우연히 통과할 수 있다. 미구현 예외를 던지면 실패 이유를 확인할 수 있다.
 
 ---
 
@@ -104,29 +95,9 @@ export class AuthService {
 시나리오: [경계] verifyCode — should reject when code is exactly 10 minutes old
 ```
 
-```typescript
-describe('verifyCode', () => {
-  it('should reject when code is exactly 10 minutes old', async () => {
-    // ...
-  });
-});
-```
+시나리오 문장을 러너가 읽는 테스트 이름에 넣는다(예: Vitest의 `it` 이름, JUnit 테스트 메서드의 `@DisplayName`). JUnit은 메서드 이름과 클래스의 `@DisplayName`을 대조하지 않는다. 구체적인 문법은 {conventions}를 따른다.
 
-JUnit이면 시나리오 문장을 **테스트 메서드의 `@DisplayName`**에 그대로 넣는다. 메서드 이름은 대조하지 않는다.
-
-```java
-@Nested
-@DisplayName("verifyCode")
-class VerifyCode {
-    @Test
-    @DisplayName("should reject when code is exactly 10 minutes old")
-    void rejectsAtExactlyTenMinutes() {
-        // ...
-    }
-}
-```
-
-- `describe`(JUnit은 `@Nested` 클래스)는 **함수·컴포넌트 단위**로 묶는다. 클래스에 붙은 `@DisplayName`은 테스트 이름으로 세지 않는다
+- 테스트는 **함수·컴포넌트 단위**로 묶는다(예: Vitest의 `describe`, JUnit의 `@Nested` 클래스)
 - 분류([정상]/[경계]/[예외])는 테스트 이름에 넣지 않는다. 파일 안에서의 순서로 드러난다
 - 시나리오 문장을 임의로 고치지 않는다. 고쳐야 할 만큼 애매하면 시나리오를 먼저 고치자고 말한다
 
