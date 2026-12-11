@@ -30,19 +30,26 @@ const rules = [
     ],
   },
   {
-    id: 'unresolved-architecture-decisions',
+    id: 'unresolved-architecture-decisions-agent',
+    canonical: 'skills/tdd-auto-loop/prompts.md',
+    phrases: [
+      '결정이 필요하면 먼저 문서를 뒤져라',
+      '추측하면 나중에 뜯을 구조 결정이면 SKIP',
+    ],
+  },
+  {
+    id: 'unresolved-architecture-decisions-main',
     canonical: 'skills/tdd-auto-loop/SKILL.md',
     phrases: [
-      'ADR이 진짜로 TODO면',
       '막힌 ADR을 한 번에 모아',
     ],
   },
   {
     id: 'automatic-loop-authorization',
-    canonical: 'skills/tdd-auto-loop/SKILL.md',
+    canonical: 'skills/tdd-auto-loop/prompts.md',
     phrases: [
-      '강제 푸시, 브랜치·파일 삭제, 이력 조작',
-      'PRD 기술 결정에 없는 의존성 추가, 외부 서비스 실제 호출',
+      '강제 푸시, 삭제, 이력 조작',
+      'PRD 기술 결정에 없는 의존성 추가, 외부 서비스 실호출',
     ],
   },
 ]
