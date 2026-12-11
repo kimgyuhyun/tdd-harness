@@ -6,6 +6,8 @@
 
 적용 사례: [live-streaming-project](https://github.com/kimgyuhyun/live-streaming-project). 이슈 PR마다 `docs:` → `test:` → `feat:` → `refactor:` 단계 커밋이 남아 있다. 스킬 본문에 나오는 `#N`은 이 저장소의 이슈 번호다.
 
+규칙이 생긴 배경과 실제 사례는 [docs/rationale.md](docs/rationale.md)에 모았다.
+
 ## 지키는 규칙
 
 - **손대기 전에 경로를 정한다.** `harness:triage`가 변경 요청을 경량 변경·가벼운 이슈·기획 3단계로 나누고 루프를 정한다. 자율 루프는 이슈의 "건드리는 것" 밖으로 나가면 멈추고, code-reviewer가 diff와 대조한다.
@@ -135,7 +137,9 @@ claude plugin install harness@tdd-harness
 
 ## 프로젝트 설정 — `.claude/harness.json`
 
-**모든 스킬의 첫 단계가 이 파일을 읽는다. 없으면 멈춘다.** 프로젝트 루트의 `.claude/harness.json`에 둔다.
+프로젝트 루트의 `.claude/harness.json`을 먼저 읽는다. 스킬의 `{scenariosDir}`·`{test}`처럼 설정 키를 중괄호로 감싼 표기는 이 파일의 값을 뜻한다. `{N}`·`{file}` 같은 자리표시자는 각 사용처에 맞춰 채운다.
+
+**설정 파일이 없으면 멈춘다.** 값을 추측하거나 파일을 대신 만들지 않고 아래 예시를 보고 만들자고 안내한다. 선택 키가 비어 있으면 아래 표나 해당 스킬에 적힌 기본값 또는 생략 규칙을 따른다.
 
 `examples/harness.example.json`을 복사해서 값만 바꾸면 된다. pnpm 모노레포(Nest + Next + Prisma) 기준으로 채워 둔 것이라, 다른 구성이면 명령만 바꾸면 된다.
 
@@ -357,7 +361,7 @@ claude plugin validate .
 
 플러그인이 켜져 있어도 `.claude/harness.json`이 없는 프로젝트에서는:
 
-- **스킬** — 첫 단계에서 멈추고 설정을 만들자고 안내한다. 추측해서 진행하지 않는다
+- **스킬** — [프로젝트 설정](#프로젝트-설정--claudeharnessjson)의 설정 파일이 없을 때의 절차를 따른다
 - **훅** — 조용히 통과한다(종료 코드 0, 출력 없음). 남의 프로젝트의 명령을 막지 않는다
 - **`/harness:tdd-auto-loop`** — `disable-model-invocation: true`라 내가 직접 부르기 전에는 목록에도 안 뜬다
 - **루프 단계 스킬**(`test-scenarios`·`tdd-red`·`tdd-green`·`tdd-refactor`·`security-review`·`create-pr`·`e2e-write`)과 **`tdd-loop`**도 `disable-model-invocation: true`다. 설명이 대화 시작 컨텍스트에 실리지 않는다. 루프의 작업 agent는 단계 스킬을 `SKILL.md` 경로로 읽으므로 영향이 없고, 단계 하나만 돌릴 때는 `/harness:tdd-red 12`처럼 직접 부른다. 모델이 스스로 부르는 `triage`·`feature-planner`·`load-test`만 목록에 남는다

@@ -10,7 +10,7 @@ const rules = [
     canonical: 'agents/code-reviewer.md',
     phrases: [
       '불변식이 깨지는 경로는 드물어도 🔴',
-      '경로가 PR 리뷰 중 원장 2줄로 재현됐다',
+      '드물다는 판단은 🔴 안에 적는다',
     ],
   },
   {
