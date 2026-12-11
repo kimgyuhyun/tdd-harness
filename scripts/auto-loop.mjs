@@ -616,11 +616,15 @@ function parseIssueCheck(text) {
     return null
   }
   const { verdict, blocking, cautions } = json
-  const line = (v) => typeof v === 'string' && v.trim() && !/[\r\n]/.test(v)
-  if (Object.keys(json).length !== 3 || !Array.isArray(blocking) || !Array.isArray(cautions)) return null
-  if (verdict !== (blocking.length ? '멈춤' : '통과') || cautions.length > 5 || blocking.length + cautions.length > 10) return null
-  if (!cautions.every(line) || !blocking.every((b) => line(b?.question) && line(b?.location) && /.+:.+/.test(b.location))) return null
-  return json
+  const hasText = (value) => typeof value === 'string' && value.trim() !== ''
+  const oneLine = (value) => value.replace(/[\r\n]+/g, ' ')
+  if (!Array.isArray(blocking) || verdict !== (blocking.length ? '멈춤' : '통과')) return null
+  if (!blocking.every((gap) => hasText(gap?.question) && hasText(gap?.location) && gap.location.includes(':'))) return null
+  return {
+    verdict,
+    blocking: blocking.map(({ question, location }) => ({ question: oneLine(question), location: oneLine(location) })),
+    cautions: Array.isArray(cautions) ? cautions.filter(hasText).map(oneLine).slice(0, 5) : [],
+  }
 }
 
 function judgeIssueCheck(c, s, e, file) {

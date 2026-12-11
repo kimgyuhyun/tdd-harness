@@ -302,21 +302,62 @@ test('개발 전 이슈 검수: 멈추면 질문과 위치를 모두 needs_decis
   assert.doesNotMatch(comment, /브랜치:/)
 })
 
-test('개발 전 이슈 검수: 결과 누락, 판정과 빈칸 불일치, 형식 또는 개수 초과는 재검수 없이 SKIP한다', (t) => {
+test('개발 전 이슈 검수: 결과 누락, 판정과 빈칸 불일치, 막는 빈칸 형식 위반은 재검수 없이 SKIP한다', (t) => {
   const gap = { question: '종료 안내를 누가 보는가?', location: '이슈 #64:AC 6' }
   for (const input of [
     '',
     { verdict: '통과', blocking: [gap], cautions: [] },
     { verdict: '멈춤', blocking: [], cautions: [] },
+    { verdict: '보류', blocking: [], cautions: [] },
+    { verdict: '통과', blocking: null, cautions: [] },
+    { verdict: '멈춤', blocking: [{ ...gap, question: '' }], cautions: [] },
     { verdict: '멈춤', blocking: [{ ...gap, location: '' }], cautions: [] },
-    { verdict: '통과', blocking: [], cautions: Array(6).fill('주의') },
-    { verdict: '멈춤', blocking: Array(10).fill(gap), cautions: ['주의'] },
+    { verdict: '멈춤', blocking: [{ ...gap, location: '이슈 #64 AC 6' }], cautions: [] },
   ]) {
     const { c, judge } = issueCheckRun(t, { checkRequested: true })
     assert.deepEqual(judge(input), { ok: false, issue: 64, reason: 'schema_violation', next: 'finish' })
     assert.equal(judge({ verdict: '통과', blocking: [], cautions: [] }).ok, false)
     assert.equal(COMMANDS.prompt(c, [64]).ok, false)
   }
+})
+
+test('개발 전 이슈 검수: 추가 키가 있어도 통과하고 주의할 점 앞의 5개만 worker에게 넘긴다', (t) => {
+  const { c, judge } = issueCheckRun(t, { checkRequested: true })
+  const cautions = Array.from({ length: 7 }, (_, i) => `검수 주의 ${i + 1}`)
+  const result = judge({ verdict: '통과', blocking: [], cautions, notes: '무시할 메모' })
+  assert.deepEqual(result, { ok: true, issue: 64, next: 'prompt' })
+  const p = COMMANDS.prompt(c, [64])
+  assert.equal(p.subagent_type, 'harness:issue-worker')
+  assert.deepEqual(p.prompt.split('\n').filter((line) => line.startsWith('- 검수 주의 ')),
+    cautions.slice(0, 5).map((caution) => `- ${caution}`))
+  assert.doesNotMatch(p.prompt, /무시할 메모/)
+})
+
+test('개발 전 이슈 검수: 주의할 점의 줄바꿈을 공백으로 바꾸고 비어 있거나 문자열이 아닌 항목을 버린다', (t) => {
+  const { state, judge } = issueCheckRun(t, { checkRequested: true })
+  const cautions = ['오류 안내를 확인한다.\r\n화면에서 직접 단언한다.', '', 64, ' \t ', '연결을 유지한다.']
+  assert.deepEqual(judge({ verdict: '통과', blocking: [], cautions }), { ok: true, issue: 64, next: 'prompt' })
+  assert.deepEqual(state().checkCautions, ['오류 안내를 확인한다. 화면에서 직접 단언한다.', '연결을 유지한다.'])
+})
+
+test('개발 전 이슈 검수: 주의할 점이 없거나 배열이 아니면 빈 목록으로 통과한다', (t) => {
+  for (const cautions of [undefined, '주의', null]) {
+    const { state, judge } = issueCheckRun(t, { checkRequested: true })
+    assert.deepEqual(judge({ verdict: '통과', blocking: [], cautions }), { ok: true, issue: 64, next: 'prompt' })
+    assert.deepEqual(state().checkCautions, [])
+  }
+})
+
+test('개발 전 이슈 검수: 합계가 10개를 넘어도 막는 빈칸 6개의 질문과 위치를 모두 남긴다', (t) => {
+  const { state, judge } = issueCheckRun(t, { checkRequested: true })
+  const blocking = Array.from({ length: 6 }, (_, i) => ({
+    question: `검수 질문 ${i + 1}\n확인이 필요한가?`,
+    location: `docs/chat.md:\r\nAC ${i + 1}`,
+  }))
+  const result = judge({ verdict: '멈춤', blocking, cautions: Array(5).fill('주의') })
+  assert.deepEqual(result, { ok: false, issue: 64, reason: 'issue_gap', next: 'finish' })
+  const questions = blocking.map((_, i) => `검수 질문 ${i + 1} 확인이 필요한가? (docs/chat.md: AC ${i + 1})`)
+  assert.deepEqual(state().agent.needs_decision.question.split(' / '), questions)
 })
 
 test('promptBlocks: prompts.md의 다섯 블록을 끝까지 읽는다(블록 안의 ## 줄에서 끊지 않는다)', () => {
