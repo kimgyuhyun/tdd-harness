@@ -124,12 +124,9 @@ stub은 시그니처대로 만들고 본문은 `not implemented` 예외만 던�
 
 **전체 `{test}`는 여기서 돌리지 않는다.** 이슈 하나에 전체 스위트는 security-review 8단계에서 PR 전에 한 번만 돈다. 그 사이 단계(AC 검증 뒤 갭 메우기, 리뷰 결함 수정, Refactor)는 모두 이번 이슈의 테스트 파일과 바꾼 코드를 쓰는 테스트 파일만 돌린다.
 
-**테스트 파일을 건드리지 않았는지 기계로 확인한다.** Red가 커밋된 상태에서 시작했으므로 아래 두 출력이 모두 비어야 한다. 비어 있지 않으면 그 파일을 되돌리고, 테스트가 틀렸다고 판단한 이유와 함께 멈춰서 보고한다. 이름 대조(`check-scenarios`)는 이름만 보므로 단언을 약하게 고친 것은 잡지 못한다.
+이 단계에서 `node "${CLAUDE_PLUGIN_ROOT}/scripts/check-green-tests.mjs"`를 돌린다(Codex의 하네스 루트는 `C:/tdd-harness`). 커밋된 Red와 테스트 파일을 대조해 이름이 같아도 단언이 바뀐 경우를 잡는다.
 
-```bash
-git diff --stat HEAD -- {testGlobs}
-git ls-files --others --exclude-standard -- {testGlobs}
-```
+종료 코드가 1이면 표시된 테스트 파일의 변경을 되돌리고, 테스트가 틀렸다고 판단한 이유와 함께 멈춰서 보고한다. 2이면 대조 오류를 먼저 해결한다.
 
 ### 8. 커버리지를 측정한다
 

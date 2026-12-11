@@ -72,3 +72,38 @@ test('수집 수가 없거나 정수가 아니면 대조 오류를 낸다', (t) 
     assert.match(error.stderr, /사용법:.*--collected/)
   }
 })
+
+test('Green에서 테스트 경로에 해당하지 않는 변경은 허용한다', (t) => {
+  const { cli, write } = fixture(t, './check-green-tests.mjs')
+  write('src.txt', 'changed\n')
+  write('ignored/IgnoredTest.java', 'ignored\n')
+  write('ExampleTest.java', 'different directory\n')
+  const result = cli()
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('Green은 스테이징한 수정, 스테이징하지 않은 삭제, 새 테스트를 모두 확인한다', (t) => {
+  const { git, write, cli } = fixture(t, './check-green-tests.mjs')
+  write('tests/unit/OtherTest.java', 'second test\n')
+  git('add', '--all')
+  git('commit', '-qm', 'test: add a second fixture')
+  write('tests/unit/ExampleTest.java', 'changed\n')
+  git('add', '--', 'tests/unit/ExampleTest.java')
+  write('tests/unit/ExampleTest.java', 'original\n')
+  git('rm', '-q', '--', 'tests/unit/OtherTest.java')
+  git('restore', '--staged', '--', 'tests/unit/OtherTest.java')
+  write('tests/unit/New Test.java', 'new\n')
+  const result = cli()
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stdout, /tests\/unit\/ExampleTest\.java/)
+  assert.match(result.stdout, /tests\/unit\/OtherTest\.java/)
+  assert.match(result.stdout, /tests\/unit\/New Test\.java/)
+})
+
+test('Green은 설정 오류와 테스트 변경을 구분한다', (t) => {
+  const { write, cli } = fixture(t, './check-green-tests.mjs')
+  write('.claude/harness.json', 'broken json')
+  const result = cli()
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /harness\.json/)
+})
