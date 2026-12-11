@@ -30,6 +30,9 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { checkYellowDecisions, parseLedgerRows, readYellowLedger } from './yellow-decisions.mjs'
+
+export { parseReviewYellow } from './yellow-decisions.mjs'
 
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SKILL_DIR = join(HARNESS, 'skills', 'tdd-auto-loop')
@@ -229,20 +232,14 @@ export function parseScope(doc) {
   }
 }
 
-// 결함 블록 제목에는 숫자가 하나뿐이므로, 세 숫자가 한 줄에 나오는 첫 매치가 요약이다.
-export function parseReviewYellow(doc) {
-  const review = section(doc, '## 코드 리뷰')
-  const summary = review?.match(/🔴\s*(\d+)\s*\/\s*🟡\s*(\d+)\s*\/\s*⚪\s*(\d+)/)
-  return summary ? Number(summary[2]) : null
-}
-
 // 만드는 agent의 JSON 판정표. 위에서부터 걸리는 것을 전부 모으고 첫 것이 사유다.
 // agent가 보고한 scenario_count·tests_added로 판정하지 않는다 — 자기가 센 숫자를 자기가 보고하는 것은 검사가 아니다.
 // 시나리오 수는 check-scenarios.mjs의 종료 코드로 본다(1 = 불일치, 2 = 대조를 못 함).
 // ac_partial > 0도 SKIP이다. 부분 충족을 "범위 밖으로 인정한다"고 판단하는 것은 사람의 결정이다.
-export function judgeRows(json, { scenarioExit, scope, reviewYellow, security }) {
+export function judgeRows(json, { scenarioExit, scope, reviewYellow, security, yellowErrors }) {
   if (json.status === 'SKIP') return [json.reason || 'schema_violation']
   const hits = []
+  if (yellowErrors?.length) hits.push('yellow_undecided')
   if (json.ac_passed === false) hits.push('ac_gap')
   if (json.ac_partial > 0) hits.push('ac_gap')
   if (json.review_defects > 0) hits.push('review_defect')
@@ -723,7 +720,7 @@ function cmdJudge(c, [n], opts) {
   json.needs_decision = partialDecision(json, e.issue)
   let check = null
   let scope = null
-  let reviewYellow = null
+  let yellow = null
   let security = null
   if (json.status !== 'SKIP') {
     check = runScenarioCheck(c, e, json.branch)
@@ -734,12 +731,17 @@ function cmdJudge(c, [n], opts) {
     const doc = run('git', ['show', `${json.branch}:${c.cfg.scenariosDir}/issue-${e.issue}.md`])
     scope = doc.code === 0 ? parseScope(doc.out) : null
     e.scope = scope
-    if (doc.code === 0) reviewYellow = parseReviewYellow(doc.out)
+    if (doc.code === 0) {
+      const ledger = c.cfg.yellowLedger && run('git', ['show', `${json.branch}:${c.cfg.yellowLedger}`], { cwd: c.top })
+      yellow = checkYellowDecisions(doc.out, e.issue, ledger?.code === 0 ? ledger.out : null)
+    }
     if (check.exit === 0 || check.exit === 1) security = securityScope(c, e, e.branch)
   }
-  const hits = judgeRows(json, { scenarioExit: check?.exit, scope, reviewYellow, security })
+  const hits = judgeRows(json, { scenarioExit: check?.exit, scope, reviewYellow: yellow?.review, security, yellowErrors: yellow?.errors })
   if (hits.length) {
-    const note = hits[0] === 'collect_mismatch' || hits[0] === 'scenario_check_error' ? check.output.split('\n')[1] ?? check.output : undefined
+    let note
+    if (hits[0] === 'collect_mismatch' || hits[0] === 'scenario_check_error') note = check.output.split('\n')[1] ?? check.output
+    if (yellow?.errors.length) note = yellow.errors.join(' · ')
     verdict(c, e, 'SKIP', hits[0], { hits, ...(note ? { note } : {}), ...(check ? { check: check.output } : {}) }, json.status === 'SKIP')
     saveState(c, s)
     return { ok: false, issue: e.issue, reason: hits[0], hits, scenario_check: check?.output, next: 'finish' }
@@ -816,7 +818,13 @@ function cmdReport(c) {
   const s = loadState(c)
   const open = s.order.filter((n) => !s.issues[n].status)
   if (open.length) return { ok: false, error: `아직 끝나지 않은 이슈: ${open.map((n) => `#${n}`).join(' ')}` }
-  return { ok: true, report: loopReport(s.order.map((n) => s.issues[n])) }
+  let report = loopReport(s.order.map((n) => s.issues[n]))
+  const ledger = readYellowLedger(c.top, c.cfg.yellowLedger)
+  if (ledger !== null) {
+    const dates = parseLedgerRows(ledger).map((row) => row.date).sort()
+    report += `\n  🟡 장부 ${dates.length}줄${dates.length ? ` · 가장 오래된 줄 ${dates[0]}` : ''}`
+  }
+  return { ok: true, report }
 }
 
 // ---------- CLI ----------

@@ -162,6 +162,7 @@ test('judgeRows: 판정표 — 사유 코드마다 한 줄', () => {
     [{ red_tests_passed: 2 }, CLEAN, 'red_has_passing_test'],
     [{}, { ...CLEAN, scenarioExit: 1 }, 'collect_mismatch'],
     [{}, { ...CLEAN, scenarioExit: 2 }, 'scenario_check_error'],
+    [{}, { ...CLEAN, yellowErrors: ['결정 빠짐(1)'] }, 'yellow_undecided'],
     [{ tests_failed: 1 }, CLEAN, 'tests_failing'],
     [{ blocking: ['토큰이 로그에 남는다'] }, CLEAN, 'security_blocking'],
     [{}, { ...CLEAN, scope: { review: true, present: true, outside: true } }, 'outside_touch_list'],
@@ -175,6 +176,7 @@ test('judgeRows: 판정표 — 사유 코드마다 한 줄', () => {
 test('judgeRows: 여러 줄에 걸리면 표 순서대로 모으고 첫 것이 사유, 코드 리뷰 절이 없으면 범위 대조를 요구하지 않는다', () => {
   assert.deepEqual(judgeRows({ ...AGENT, ac_partial: 1, tests_failed: 2 }, { ...CLEAN, scenarioExit: 1 }), ['ac_gap', 'collect_mismatch', 'tests_failing'])
   assert.deepEqual(judgeRows({ ...AGENT, ac_passed: false, ac_partial: 1 }, CLEAN), ['ac_gap'])
+  assert.deepEqual(judgeRows({ ...AGENT, refactor: 'skipped_no_yellow' }, { ...CLEAN, reviewYellow: 1, yellowErrors: ['결정 빠짐(1)'] }), ['yellow_undecided', 'schema_violation'])
   assert.deepEqual(judgeRows(AGENT, { scenarioExit: 0, scope: { review: false, present: false } }), [])
   assert.deepEqual(judgeRows(AGENT, { scenarioExit: 0, scope: null }), [], '시나리오 문서를 못 읽으면 범위 줄은 건너뛴다(대조 스크립트가 2를 낸다)')
 })
@@ -203,13 +205,14 @@ function loopFixture(t, baseFiles = {}) {
   commit()
   git('switch', '-qc', AGENT.branch)
   write('.git/harness-auto-loop.json', JSON.stringify({
+    order: [],
     issues: { [AGENT.issue]: { issue: AGENT.issue, base: 'main', branch: AGENT.branch, startedAt: Date.now(), schemaRetries: 0 } },
   }))
   return { git, write, commit, cli }
 }
 
-function judgeFixture(t, { yellow = 0, summary } = {}) {
-  const fixture = loopFixture(t)
+function judgeFixture(t, { yellow = 0, summary, decisions = [], baseFiles } = {}) {
+  const fixture = loopFixture(t, baseFiles)
   fixture.write('scenarios/issue-4.md', [
     '## 테스트 시나리오',
     '- [ ] [정상] `f` — should work',
@@ -219,6 +222,9 @@ function judgeFixture(t, { yellow = 0, summary } = {}) {
     '### 범위 대조',
     '- ✅ 목록 일치',
     summary ?? '- **요약** — `🔴 0 / 🟡 ' + yellow + ' / ⚪ 0 · 범위 ❌ 0`',
+    '## 보안 점검',
+    '스캔 생략 — security-scope: 해당 파일 없음',
+    ...decisions,
   ].join('\n'))
   fixture.write('feature.test.ts', "test('should work', () => {})\n")
   const judge = (report) => {
@@ -246,10 +252,57 @@ test('judge: 접두어 없는 리뷰 요약에서 🟡가 0이면 Refactor 생�
 })
 
 test('judge: 리뷰 🟡가 남았는데 Refactor를 생략하면 schema_violation', (t) => {
-  const { judge } = judgeFixture(t, { yellow: 2 })
+  const { judge } = judgeFixture(t, { yellow: 2, decisions: [
+    '## 🟡 처리', '- 코드 리뷰 🟡 1: 고침', '- 코드 리뷰 🟡 2: 버림 — 기존 동작을 유지한다',
+  ] })
   const result = judge({ refactor: 'skipped_no_yellow' })
   assert.equal(result.ok, false)
   assert.equal(result.reason, 'schema_violation')
+})
+
+test('judge: 보안 스캔을 생략해도 미결정 🟡가 있으면 PR을 막는다', (t) => {
+  const { judge, cli } = judgeFixture(t, { yellow: 1 })
+  const result = judge({ refactor: 'done', security_scan: 'skipped_out_of_scope' })
+  assert.equal(result.ok, false)
+  assert.equal(result.reason, 'yellow_undecided')
+  assert.equal(result.next, 'finish')
+  assert.equal(cli(['pr-prompt', String(AGENT.issue)]).ok, false)
+})
+
+const LEDGER_PATH = 'docs/yellow-ledger.md'
+const LEDGER_CONFIG = JSON.stringify({ scenariosDir: 'scenarios', yellowLedger: LEDGER_PATH })
+const LEDGER_HEADER = '| 이슈 | 출처 | 내용 | 파일 | 남긴 날짜 |\n| --- | --- | --- | --- | --- |\n'
+const LEDGER_ROWS = [
+  '| #4 | 코드 리뷰 🟡 1 | 중복 | source.js | 2026-12-11 |',
+  '| #3 | 보안 점검 🟡 1 | 설정 | settings.yml | 2026-11-30 |',
+]
+
+test('judge: 이슈 브랜치에 커밋된 장부 행을 확인한다', (t) => {
+  const { judge, write } = judgeFixture(t, {
+    yellow: 1,
+    decisions: ['## 🟡 처리', '- 코드 리뷰 🟡 1: 장부'],
+    baseFiles: { '.claude/harness.json': LEDGER_CONFIG, [LEDGER_PATH]: LEDGER_HEADER },
+  })
+  write(LEDGER_PATH, LEDGER_HEADER + LEDGER_ROWS[0] + '\n')
+  const result = judge({ refactor: 'done' })
+  assert.equal(result.ok, true, result.reason)
+  assert.equal(result.next, 'pr-prompt')
+})
+
+test('report: 장부의 데이터 행 수와 가장 오래된 날짜를 표시한다', (t) => {
+  const { cli, write } = loopFixture(t, { '.claude/harness.json': LEDGER_CONFIG })
+  write(LEDGER_PATH, LEDGER_HEADER + LEDGER_ROWS.join('\n'))
+  assert.match(cli(['report']).report, /🟡 장부 2줄 · 가장 오래된 줄 2026-11-30/)
+  write(LEDGER_PATH, LEDGER_HEADER)
+  assert.match(cli(['report']).report, /🟡 장부 0줄$/)
+})
+
+test('report: 장부 키나 파일이 없으면 장부 줄을 생략한다', (t) => {
+  const { cli, write } = loopFixture(t, { '.claude/harness.json': LEDGER_CONFIG })
+  assert.doesNotMatch(cli(['report']).report, /🟡 장부/)
+  write('.claude/harness.json', JSON.stringify({ scenariosDir: 'scenarios' }))
+  write(LEDGER_PATH, LEDGER_HEADER + LEDGER_ROWS[0])
+  assert.doesNotMatch(cli(['report']).report, /🟡 장부/)
 })
 
 test('security-scope: 의존성·설정·인증 경로·추가 로그를 이유와 파일로 낸다', (t) => {

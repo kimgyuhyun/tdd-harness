@@ -72,7 +72,8 @@ function securityYellow(lines) {
       const [label, finding] = cells
       const yellowRow = /^🟡(?:\s+권장(?: 수정)?)?$/.test(label)
       const classified = /^[🔴🟡⚪]/u.test(label)
-      if (yellowRow ? finding && !emptyFinding(finding) : inYellowGroup && !classified && label && !emptyFinding(label)) count++
+      if (yellowRow && finding && !emptyFinding(finding) && !/^\d+\s*건$/.test(finding)) count++
+      if (inYellowGroup && !classified && label && !emptyFinding(label)) count++
       continue
     }
 
@@ -146,7 +147,7 @@ export function checkYellowDecisions(doc, issue, ledger) {
   }
   const missing = [...expected].filter((source) => !recorded.has(source))
   if (missing.length) errors.push('결정 빠짐(' + missing.length + '): ' + missing.join(', '))
-  return { review: review ?? 0, security, errors }
+  return { review, security, errors }
 }
 
 function main() {
@@ -157,7 +158,7 @@ function main() {
   if (!scenariosDir) throw new Error('.claude/harness.json에 scenariosDir이 없습니다')
   const doc = readFileSync(join(root, scenariosDir, 'issue-' + issue + '.md'), 'utf8')
   const { review, security, errors } = checkYellowDecisions(doc, issue, readYellowLedger(root, yellowLedger))
-  console.log('이슈 #' + issue + ' · 코드 리뷰 🟡 ' + review + ' · 보안 점검 🟡 ' + security)
+  console.log('이슈 #' + issue + ' · 코드 리뷰 🟡 ' + (review ?? 0) + ' · 보안 점검 🟡 ' + security)
   for (const error of errors) console.error(error)
   process.exitCode = errors.length ? 1 : 0
 }
