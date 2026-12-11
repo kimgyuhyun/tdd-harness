@@ -1,0 +1,349 @@
+#!/usr/bin/env node
+
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { posix, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
+import { reasonTable } from './auto-loop.mjs'
+import { DECISION, markdownLines, parseLedgerRows, reviewSummary, tableCells, tableDivider } from './yellow-decisions.mjs'
+
+export const AC_LIMIT = 10
+
+const REVIEW = '코드 리뷰'
+const EXISTING = '기존 구현으로 이미 동작하는 시나리오'
+const AC = 'AC 검증'
+const RECHECK = 'AC 재검증'
+const AC_TABLE = 'AC 대조'
+const SECTION_NAMES = [
+  ['Red 기록', /^Red 기록(?: \(.+\))?$/],
+  ['Green 기록', /^Green (?:기록(?: \(.+\))?|검증)$/],
+  [RECHECK, /^AC 검증 \(재검증 .+\)$|^AC 재검증$|^이슈 #\d+ AC .+ 재검증(?: \(.+\))?$/],
+  [AC, /^AC 검증$|^이슈 #\d+ .*AC 검증(?: 결과)?(?: \(.+\)| — .+)?$/],
+  [AC_TABLE, /^(?:AC 대조표?|Acceptance Criteria 대조|인수 조건 대조)$/],
+  ['리팩터', /^(?:(?:리팩터(?:링)?|리팩토링|Refactor)(?: (?:점검|검토|기록|\(.+\)))?|구조 점검)$/],
+  ['보안 점검', /^보안 점검(?: \(.+\))?$/],
+]
+
+function splitSections(lines) {
+  const sections = []
+  let current
+  for (const line of lines) {
+    const title = /^ {0,3}##[ \t]+(.+?)\s*$/.exec(line)?.[1]
+    if (title) {
+      const standard = SECTION_NAMES.find(([, pattern]) => pattern.test(title))?.[0] ?? title
+      current = { title, standard, lines: [] }
+      sections.push(current)
+    } else if (/^ {0,3}#[ \t]/.test(line)) {
+      current = undefined
+    } else {
+      current?.lines.push(line)
+    }
+  }
+  return sections
+}
+
+function tableRows(lines) {
+  const cells = lines.map(tableCells)
+  let inTable = false
+  return cells.filter((row, i) => {
+    if (!row.length) inTable = false
+    if (tableDivider(row)) {
+      inTable = true
+      return false
+    }
+    return inTable && !tableDivider(cells[i + 1] ?? [])
+  })
+}
+
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)\s*$/
+const EMPTY_ITEM = /^(?:없음|해당 없음|0개|[-—–]+)[.!]?$/
+const VERDICT = /^(?:\*{1,2})?(?:판정\s*[:：]\s*(?:\*{1,2}\s*)?)?([⚠❌✅])(?:\uFE0F)?\s*(?:\*{1,2})?(?=$|[\s.:(]|충족|부분|미충족)/u
+
+function countVerdicts(lines) {
+  const counts = { warning: 0, fail: 0 }
+  for (const line of lines) {
+    const cells = tableCells(line)
+    const verdict = (cells.length ? cells : [LIST_ITEM.exec(line)?.[1] ?? line.trim()])
+      .map((cell) => VERDICT.exec(cell)?.[1]).find(Boolean)
+    if (verdict === '⚠') counts.warning++
+    if (verdict === '❌') counts.fail++
+  }
+  return counts
+}
+
+function parseScenario(text, path, issue) {
+  const lines = markdownLines(text)
+  const sections = splitSections(lines)
+  const find = (name) => sections.find(({ standard }) => standard === name)?.lines
+  const initial = sections.filter(({ standard }) => standard === AC)
+  const rounds = sections.filter(({ standard }) => standard === RECHECK)
+    .map(({ title, lines }) => ({ heading: title, ...countVerdicts(lines) }))
+  const existing = find(EXISTING)
+  const scenarios = find('테스트 시나리오')
+  const acTable = find(AC_TABLE)
+  const decisions = find('🟡 처리')
+  const review = find(REVIEW)
+  const remedyHeading = review?.findIndex((line) => /^### 결함 처리\s*$/.test(line)) ?? -1
+  const documentedFix = remedyHeading >= 0 && review.slice(remedyHeading + 1)
+    .some((line) => /^-\s+(?:🔴\s*)?\d+(?:번)?\s+고침(?:[.\s]|$)/u.test(line))
+  const summary = reviewSummary(lines)
+  const existingCount = existing && tableRows(existing).filter(([name]) => !EMPTY_ITEM.test(name)).length
+    + existing.filter((line) => {
+      const item = LIST_ITEM.exec(line)?.[1].trim()
+      return item && !EMPTY_ITEM.test(item)
+    }).length
+  return {
+    issue, path, sections,
+    ac: initial.length || rounds.length ? {
+      issue, rechecks: rounds.length,
+      initial: initial.length ? countVerdicts(initial.flatMap(({ lines }) => lines)) : null,
+      rounds,
+    } : null,
+    red: Number(summary?.[1] ?? 0),
+    hasReviewSummary: summary !== null,
+    documentedFix,
+    existing: existingCount ?? null,
+    scenarios: scenarios?.filter((line) => /^\s*[-*+]\s+\[[ xX]\]\s+\S/.test(line)).length ?? null,
+    decisions: decisions?.map((line) => DECISION.exec(line.trim())?.[2].split(' — ')[0]).filter(Boolean) ?? null,
+    acCount: acTable ? tableRows(acTable).length : null,
+    kb: Number((Buffer.byteLength(text) / 1024).toFixed(1)),
+  }
+}
+
+function groupSkipComments(comments, reasons, list, take) {
+  const groups = new Map()
+  for (const { body, issue_url, html_url } of comments) {
+    const issue = /\/issues\/(\d+)$/.exec(issue_url)?.[1]
+    if (!issue || html_url?.includes('/pull/') || typeof body !== 'string') continue
+    const [first, ...lines] = body.split(/\r?\n/)
+    if (first !== '자율 루프(/harness:tdd-auto-loop)가 이 이슈를 건너뛰었다.') continue
+    const code = lines.map((line) => /^- 사유: `([^`]+)`(?:[ \t]|$)/.exec(line)?.[1]).find(Boolean)
+    if (!code) continue
+    if (!groups.has(code)) groups.set(code, { code, count: 0, issues: new Set() })
+    const group = groups.get(code)
+    group.count++
+    group.issues.add(Number(issue))
+  }
+  const sorted = [...groups.values()].map(({ code, count, issues }) => ({
+    code, count, issues: take([...issues].sort((a, b) => a - b)), issueCount: issues.size,
+  })).sort((a, b) => b.count - a.count || a.code.localeCompare(b.code))
+  return {
+    status: 'ok',
+    total: sorted.reduce((sum, row) => sum + row.count, 0),
+    codes: list(sorted.filter(({ code }) => reasons.has(code))),
+    unknownCodes: list(sorted.filter(({ code }) => !reasons.has(code))),
+  }
+}
+
+function mergeCommits(git) {
+  const merges = new Map()
+  for (const line of git(['log', '--first-parent', '--merges', '--format=%H %s', 'main']).split('\n')) {
+    const match = /^(\S+) Merge (?:pull request #\d+ from \S+\/issue-(\d+)|branch '(?:[^']*\/)?issue-(\d+)')\s*$/.exec(line)
+    if (!match) continue
+    const issue = Number(match[2] ?? match[3])
+    if (!merges.has(issue)) merges.set(issue, match[1])
+  }
+  return merges
+}
+
+function collectReviews(docs, git, readBlob, list) {
+  const merges = mergeCommits(git)
+  const withFix = []
+  const withoutFix = []
+  const missingAnchor = []
+  let beforeMerge = 0
+  for (const { issue, path, red, documentedFix } of docs.filter(({ red }) => red > 0)) {
+    const merge = merges.get(issue)
+    if (!merge) {
+      beforeMerge++
+      continue
+    }
+    const range = `${merge}^1..${merge}^2`
+    const candidates = git(['log', '--reverse', '--topo-order', '--format=%H',
+      '-G', '^[[:space:]]*##[[:space:]]+코드 리뷰[[:space:]]*$', range, '--', ':(literal)' + path]).trim().split('\n')
+    const hasReview = (rev) => {
+      const doc = readBlob(rev, path, true)
+      return doc !== null && splitSections(markdownLines(doc)).some(({ title }) => title === REVIEW)
+    }
+    const anchor = candidates.find((sha) => sha && hasReview(sha) && !hasReview(sha + '^1'))
+    if (!anchor) {
+      missingAnchor.push(issue)
+      continue
+    }
+    const commits = git(['log', '--ancestry-path', '--no-merges', '--reverse', '--format=%h',
+      '--extended-regexp', '--grep=^(fix|test|feat):', `${anchor}..${merge}^2`,
+      '--', '.', ':(exclude,literal)' + path]).trim().split('\n').filter(Boolean)
+    const entry = { issue, red, anchor: anchor.slice(0, 7), commits, documentedFix: Boolean(documentedFix) }
+    const group = commits.length ? withFix : withoutFix
+    group.push(entry)
+  }
+  const byRed = (a, b) => b.red - a.red || a.issue - b.issue
+  return {
+    estimate: true, beforeMerge, missing: docs.filter(({ hasReviewSummary }) => !hasReviewSummary).length,
+    missingAnchor: list(missingAnchor), withoutFix: list(withoutFix.sort(byRed)), withFix: list(withFix.sort(byRed)),
+  }
+}
+
+function repoPath(path, key) {
+  if (typeof path !== 'string' || !path.trim()) throw new Error('.claude/harness.json의 ' + key + ' 경로가 필요합니다')
+  const normalized = posix.normalize(path.replaceAll('\\', '/')).replace(/\/$/, '')
+  if (normalized === '.' || /^(\.\.(?:\/|$)|\/|[A-Za-z]:)/.test(normalized)) {
+    throw new Error(key + '에 저장소 상대 경로가 필요합니다')
+  }
+  return normalized
+}
+
+export function collectReport({ cwd = process.cwd(), all = false, run = spawnSync } = {}) {
+  const take = (rows) => all ? rows : rows.slice(0, 5)
+  const list = (rows) => ({ total: rows.length, rows: take(rows) })
+  const exec = (command, args) => run(command, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true })
+  function git(args, optional = false) {
+    const result = exec('git', args)
+    if (result.status === 0) return result.stdout
+    if (optional && !result.error) return null
+    throw new Error(result.error?.message ?? result.stderr.trim())
+  }
+  function readBlob(ref, path, optional = false) {
+    return git(['show', ref + ':' + path], optional)
+  }
+
+  const config = JSON.parse(readBlob('main', '.claude/harness.json').replace(/^\uFEFF/, ''))
+  const directory = repoPath(config?.scenariosDir, 'scenariosDir')
+  const paths = git(['ls-tree', '-r', '-z', '--name-only', 'main', '--', ':(literal)' + directory])
+    .split('\0').filter(Boolean)
+  if (!paths.some((path) => path.startsWith(directory + '/'))) {
+    throw new Error('main에서 시나리오 디렉터리를 읽을 수 없습니다 — ' + directory)
+  }
+  const docs = paths.flatMap((path) => {
+    const issue = /^issue-(\d+)\.md$/.exec(posix.basename(path))?.[1]
+    return issue ? [parseScenario(readBlob('main', path), path, Number(issue))] : []
+  }).sort((a, b) => a.issue - b.issue)
+
+  const reasons = reasonTable(readFileSync(new URL('../skills/tdd-auto-loop/report.md', import.meta.url), 'utf8'))
+  const gh = exec('gh', ['api', '--paginate', '--slurp', 'repos/{owner}/{repo}/issues/comments?per_page=100'])
+  let skip = { status: 'skipped', message: 'gh 없음 — 건너뜀' }
+  if (gh.status === 0) {
+    const pages = JSON.parse(gh.stdout)
+    skip = groupSkipComments(pages.flat(), reasons, list, take)
+  }
+
+  const ac = docs.flatMap((doc) => doc.ac ? [doc.ac] : [])
+  const existing = docs.flatMap((doc) => doc.existing === null ? [] : [{
+    issue: doc.issue, existing: doc.existing, total: doc.scenarios,
+    percent: doc.scenarios ? Number((doc.existing / doc.scenarios * 100).toFixed(1)) : null,
+  }]).sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1) || b.existing - a.existing || a.issue - b.issue)
+  const ledgerText = config.yellowLedger == null || config.yellowLedger === '' ? null
+    : readBlob('main', repoPath(config.yellowLedger, 'yellowLedger'), true)
+  const ledgerRows = ledgerText === null ? null : markdownLines(ledgerText).flatMap((line) => {
+    const [, , content, file] = tableCells(line)
+    return parseLedgerRows(line).map((row) => ({ ...row, content, file }))
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.issue.localeCompare(b.issue, 'en', { numeric: true }))
+
+  const decisions = { 고침: 0, 버림: 0, 장부: 0 }
+  const recorded = docs.filter((doc) => doc.decisions !== null)
+  for (const doc of recorded) for (const decision of doc.decisions) decisions[decision]++
+  const large = docs.filter(({ acCount }) => acCount > AC_LIMIT)
+    .sort((a, b) => b.acCount - a.acCount || b.kb - a.kb || a.issue - b.issue)
+    .map(({ issue, acCount, kb }) => ({ issue, ac: acCount, kb }))
+
+  const sections = {}
+  for (const [standard] of SECTION_NAMES) {
+    const counts = new Map()
+    let documents = 0
+    for (const doc of docs) {
+      const variants = new Set(doc.sections.filter((s) => s.standard === standard).map((s) => s.title))
+      if (variants.size) documents++
+      for (const title of variants) counts.set(title, (counts.get(title) ?? 0) + 1)
+    }
+    if (documents) {
+      const rows = [...counts].map(([heading, documents]) => ({ heading, documents }))
+        .sort((a, b) => b.documents - a.documents || a.heading.localeCompare(b.heading, 'ko'))
+      sections[standard] = { documents, variants: list(rows) }
+    }
+  }
+
+  return {
+    base: 'main', documents: docs.length, skip,
+    ac: {
+      missing: docs.length - ac.length, zero: ac.filter((doc) => doc.rechecks === 0).length,
+      issues: list(ac.filter((doc) => doc.rechecks > 0).sort((a, b) => b.rechecks - a.rechecks || a.issue - b.issue)),
+    },
+    review: collectReviews(docs, git, readBlob, list),
+    existing: { missing: docs.length - existing.length, issues: list(existing) },
+    yellow: {
+      missing: docs.length - recorded.length, recorded: recorded.length, decisions,
+      ledger: ledgerRows ? { status: 'ok', ...list(ledgerRows) } : { status: 'missing', message: '장부 설정 없음' },
+    },
+    size: { threshold: AC_LIMIT, missing: docs.filter((doc) => doc.acCount === null).length, issues: list(large) },
+    sections,
+  }
+}
+
+export function formatReport({ base, documents, skip, ac, review, existing, yellow, size, sections }) {
+  const lines = [`하네스 점검 · ${base} · 시나리오 문서 ${documents}개`]
+  function rows(group, render, indent = '  ') {
+    for (const row of group.rows) lines.push(indent + render(row))
+    if (group.total > group.rows.length) lines.push(indent + '… 외 ' + (group.total - group.rows.length) + '개')
+  }
+  function skipRow({ code, count, issues, issueCount }) {
+    const rest = issueCount - issues.length
+    return `${code} ${count}회 · ${issues.map((issue) => '#' + issue).join(' ')}${rest ? ' 외 ' + rest + '개' : ''}`
+  }
+  lines.push('\n1. SKIP 사유')
+  if (skip.status !== 'ok') lines.push('  ' + skip.message)
+  else {
+    lines.push(`  총 ${skip.total}회`)
+    rows(skip.codes, skipRow)
+    rows(skip.unknownCodes, (row) => '표에 없는 코드 · ' + skipRow(row))
+  }
+
+  lines.push(`\n2. AC 재검증 · 재검증 있는 이슈 ${ac.issues.total}개 · 재검증 0회 ${ac.zero}개 · 기록 없음 ${ac.missing}개`)
+  const verdicts = (result) => result ? `⚠️ ${result.warning} / ❌ ${result.fail}` : '기록 없음'
+  rows(ac.issues, ({ issue, rechecks, initial, rounds }) => {
+    const outcomes = rounds.map((round) => `${round.heading} ${verdicts(round)}`).join(' · ')
+    return `#${issue} 재검증 ${rechecks}회 · 최초 ${verdicts(initial)} · ${outcomes}`
+  })
+
+  lines.push(`\n3. 리뷰 🔴 뒤 수정 커밋 없음 (오탐 의심 · 추정) · ${review.withoutFix.total}개`)
+  rows(review.withoutFix, ({ issue, red, anchor, documentedFix }) =>
+    `#${issue} 🔴 ${red} · 리뷰 절 ${anchor}${documentedFix ? " · 리뷰 본문에 고침 기록 있음" : ""}`)
+  lines.push(`\n4. 리뷰 🔴 뒤 수정 커밋 있음 (Green·Refactor에서 놓친 결함 · 추정) · ${review.withFix.total}개`)
+  rows(review.withFix, ({ issue, red, anchor, commits }) =>
+    `#${issue} 🔴 ${red} · 리뷰 절 ${anchor} · ${commits.join(" ")}`)
+  lines.push(`  🔴 기준 머지 전 ${review.beforeMerge}개 · 리뷰 요약 기록 없음 ${review.missing}개 · 머지 범위에 리뷰 절 추가 기록 없음 ${review.missingAnchor.total}개`)
+  rows(review.missingAnchor, (issue) => '#' + issue)
+
+  lines.push(`\n5. ${EXISTING} · 기록 없음 ${existing.missing}개`)
+  rows(existing.issues, ({ issue, existing, total, percent }) =>
+    `#${issue} ${existing}/${total ?? "기록 없음"} · ${percent === null ? "비율 없음" : percent + "%"}`)
+
+  const { ledger, decisions } = yellow
+  lines.push(`\n6. 🟡 결정 · 기록 있음 ${yellow.recorded}개 · 기록 없음 ${yellow.missing}개`)
+  lines.push(`  고침 ${decisions.고침} · 버림 ${decisions.버림} · 장부 ${decisions.장부}`)
+  if (ledger.status === 'ok') {
+    lines.push(`  장부 ${ledger.total}줄`)
+    rows(ledger, ({ issue, source, date, content, file }) => `${date} ${issue} ${source} · ${content} · ${file}`, '    ')
+  } else lines.push('  ' + ledger.message)
+
+  lines.push(`\n7. 큰 이슈 · AC ${size.threshold}개 초과 ${size.issues.total}개 · AC 대조 기록 없음 ${size.missing}개`)
+  rows(size.issues, ({ issue, ac, kb }) => `#${issue} AC ${ac}개 · ${kb.toFixed(1)} KB`)
+
+  lines.push('\n절 이름 변형')
+  for (const [standard, { documents, variants }] of Object.entries(sections)) {
+    lines.push(`  ${standard} · 문서 ${documents}개 · 이름 ${variants.total}개`)
+    rows(variants, ({ heading, documents }) => `## ${heading} · ${documents}개`, '    ')
+  }
+  return lines.join('\n')
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    const { values } = parseArgs({ options: { json: { type: 'boolean' }, all: { type: 'boolean' } } })
+    const report = collectReport({ all: values.all })
+    console.log(values.json ? JSON.stringify(report, null, 2) : formatReport(report))
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 2
+  }
+}

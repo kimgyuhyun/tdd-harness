@@ -36,12 +36,17 @@ function section(lines, title) {
   return { from, to, body: from < 0 ? [] : lines.slice(from + 1, to < 0 ? undefined : to) }
 }
 
-function reviewYellow(lines) {
+export function reviewSummary(lines) {
   const { body } = section(lines, REVIEW)
-  // 리뷰 요약에 있는 세 숫자 중 🟡를 읽는다. 제목·접두어·접미어는 세지 않는다.
-  const summary = body.join('\n').match(/🔴[ \t]*(\d+)[ \t]*\/[ \t]*🟡[ \t]*(\d+)[ \t]*\/[ \t]*⚪[ \t]*(\d+)/)
+  return body.join('\n').match(/🔴[ \t]*(\d+)[ \t]*\/[ \t]*🟡[ \t]*(\d+)[ \t]*\/[ \t]*⚪[ \t]*(\d+)/)
+}
+
+function reviewYellow(lines) {
+  const summary = reviewSummary(lines)
   return summary ? Number(summary[2]) : null
 }
+
+export { DECISION, markdownLines, tableCells, tableDivider }
 
 export function parseReviewYellow(doc) {
   return reviewYellow(markdownLines(doc))
