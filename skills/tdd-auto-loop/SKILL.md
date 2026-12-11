@@ -13,7 +13,7 @@ disable-model-invocation: true
 /harness:tdd-auto-loop 12     12번부터 계속
 ```
 
-**흐름은 스크립트가 정한다.** 다음 이슈 고르기, base, precheck, 시나리오·범위 대조, SKIP 판정, 재시도·시간 한도, stash, 진행 표시, 코멘트 본문, 리포트는 전부 `auto-loop.mjs`가 한다. 메인은 명령을 순서대로 부르고, 돌려받은 JSON대로 agent를 띄우고, 결과를 사람에게 보인다. **메인은 코드 본문을 읽지 않고, 스크립트의 판정을 다시 하지 않는다.**
+**흐름은 스크립트가 정한다.** 다음 이슈 고르기, base, precheck, 개발 전 이슈 검수와 시나리오·범위 대조, SKIP 판정, 재시도·시간 한도, stash, 진행 표시, 코멘트 본문, 리포트는 전부 `auto-loop.mjs`가 한다. 메인은 명령을 순서대로 부르고, 돌려받은 JSON대로 agent를 띄우고, 결과를 사람에게 보인다. **메인은 코드 본문을 읽지 않고, 스크립트의 판정을 다시 하지 않는다.**
 
 Codex에서 이 스킬을 읽으면 `C:\tdd-harness\skills\tdd-auto-loop\codex.md`를 먼저 읽는다.
 
@@ -32,6 +32,11 @@ node "$A" start [N]                       한 번. ok:false면 message를 사람
 반복 {
   node "$A" next                          done:true면 반복을 끝낸다. action이 build가 아니면 → finish
   node "$A" precheck N                    ok:false면 → finish
+     Agent 도구로 subagent_type·prompt 그대로 새 검수 agent를 한 번 띄운다. 이전 대화는 넘기지 않는다
+  node "$A" judge N --check - <<'EOF'
+  {검수 agent의 JSON}
+  EOF
+                                          ok:false면 → finish
   node "$A" prompt N                      ok:false면 → finish
      Agent 도구로 subagent_type·prompt 그대로 띄운다. 끝나면 마지막 JSON 블록을 그대로 넘긴다
   node "$A" judge N --json - <<'EOF'
@@ -50,7 +55,8 @@ node "$A" start [N]                       한 번. ok:false면 message를 사람
 node "$A" report                          report를 그대로 보인다
 ```
 
-- **agent가 죽으면**(사망·정지·오류로 JSON 없이 끝남) 같은 명령(`prompt N` 또는 `pr-prompt N`)을 다시 부르고 받은 프롬프트로 다시 띄운다. 재시도 문구·stash·한도(한 번)는 스크립트가 붙이고 센다. 두 번째로 죽으면 `ok:false`가 온다 — 다시 띄우지 않는다.
+- 이슈 검수 agent가 JSON 없이 끝나면 빈 입력으로 `judge N --check -`를 부른다. 형식이 어긋나거나 막는 빈칸이 나와도 같은 이슈를 다시 검수하지 않는다.
+- **만드는 agent 또는 PR agent가 죽으면**(사망·정지·오류로 JSON 없이 끝남) 같은 명령(`prompt N` 또는 `pr-prompt N`)을 다시 부르고 받은 프롬프트로 다시 띄운다. 재시도 문구·stash·한도(한 번)는 스크립트가 붙이고 센다. 두 번째로 죽으면 `ok:false`가 온다 — 다시 띄우지 않는다.
 - `action:"manual"`은 실패가 아니라 사람 차례다. finish만 부르고 코멘트를 달지 않는다(`comment_file`도 오지 않는다). 번호를 주고 시작한 이슈가 `승인`이면 `/harness:tdd-loop {N}`으로 하라고 알린다.
 - 한 이슈가 막혀도 루프는 멈추지 않는다. 그 이슈만 finish하고 next로 간다. 브랜치와 커밋은 되돌리지 않는다.
 - 스크립트가 `{"ok":false,"error":…}`(종료 코드 2)로 끝나면 설정·사용법 문제다. 추측해서 이어 가지 말고 그 메시지를 사람에게 알리고 멈춘다. `.claude/harness.json`이 없으면 대신 만들지 않고 하네스 README의 예시를 보고 만들자고 안내한다.
@@ -82,7 +88,7 @@ node "$A" report                          report를 그대로 보인다
 | 상황                            | 대신                                      |
 | ------------------------------- | ----------------------------------------- |
 | ADR이 통째로 TODO인 도메인      | 먼저 ADR을 확정한다. 루프가 전부 SKIP한다 |
-| 이슈 AC가 부실하다              | AC부터 보강한다. precheck에서 SKIP된다    |
+| 이슈 AC가 부실하다              | AC부터 보강한다. precheck 또는 개발 전 이슈 검수에서 SKIP된다    |
 | 한 이슈를 손으로 보며 하고 싶다 | `/harness:tdd-loop {N}` — 게이트마다 멈춘다       |
 
 버린 대안: 이슈마다 `claude -p`를 띄워 메인 LLM을 아예 없애는 방식은 권한·비용·Agent 도구 사용이 달라져서 이번 범위에서 버렸다.

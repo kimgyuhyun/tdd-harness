@@ -4,6 +4,8 @@
 
 ## 반환 JSON
 
+이슈 검수 agent의 반환 형식은 `agents/issue-checker.md`의 `## 출력`에 있다. 아래는 만드는 agent의 반환 형식이다.
+
 ```json
 {
   "issue": 4,
@@ -66,6 +68,7 @@
 | 사유                    | 뜻                                         |
 | ----------------------- | ------------------------------------------ |
 | `no_ac`                 | 이슈에 AC가 없다                           |
+| `issue_gap`             | 개발 전 이슈 검수에서 구현을 막는 빈칸이 나왔다. 질문과 근거 위치를 `needs_decision`에 남긴다 |
 | `no_prereq_field`       | 이슈 본문에 `**선행**` 줄이 없다 (선행이 없으면 `없음`이라도 적는다) |
 | `dirty_worktree`        | 커밋되지 않은 변경이 있다                  |
 | `blocked_by_open_issue` | 선행 이슈가 열려 있고, 이번 루프의 OK 위에 쌓을 수도 없다 |
@@ -91,7 +94,7 @@
 | `env_fact_unknown`      | 실제 환경에서만 확인되는 사실(프록시 뒤 IP 등)이 문서에 없고, 사용자 개발 환경을 건드리지 않고는 확인할 수 없다 |
 | `db_drift`              | 개발 DB가 브랜치와 어긋난다 (리셋 금지)    |
 | `tests_failing`         | 실패 중인 테스트가 남아 있다               |
-| `schema_violation`      | agent가 스키마를 어겼다 (복구 요청 후에도) |
+| `schema_violation`      | agent가 스키마를 어겼다 (만드는 agent는 복구 요청 후에도, 이슈 검수 agent는 첫 결과가 없거나 형식이 어긋났을 때) |
 | `agent_died_2x`         | agent가 두 번 죽었다. 재시도 금지, 사람에게 |
 | `over_time_budget`      | 이슈 하나에 90분을 넘겼다                   |
 | `measure_over_budget`   | 측정 실제 소요가 시나리오 문서에 적은 예산의 1.5배를 넘었다 (남은 회차는 돌지 않는다) |
@@ -104,7 +107,7 @@
 
 ## 스키마 위반 처리
 
-**작업을 다시 시키지 않는다.** 코드와 커밋은 이미 나와 있고 없는 것은 보고서뿐이다. `SendMessage`로 같은 agent에게 JSON만 다시 요청한다. 1회 후에도 어긋나면 `schema_violation`으로 SKIP.
+만드는 agent에 **작업을 다시 시키지 않는다.** 코드와 커밋은 이미 나와 있고 없는 것은 보고서뿐이다. `SendMessage`로 같은 agent에게 JSON만 다시 요청한다. 1회 후에도 어긋나면 `schema_violation`으로 SKIP.
 
 ---
 
