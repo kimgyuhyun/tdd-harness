@@ -25,8 +25,8 @@ function fixture(t, config = { scenariosDir: 'scenarios', yellowLedger: 'ledger.
     git('add', '.')
     git('-c', 'user.name=fixture', '-c', 'user.email=fixture@localhost', 'commit', '-qm', subject)
   }
-  function merge(issue, subject) {
-    git('switch', '-q', 'main')
+  function merge(issue, subject, target = 'main') {
+    git('switch', '-q', target)
     git('-c', 'user.name=fixture', '-c', 'user.email=fixture@localhost',
       'merge', '-q', '--no-ff', '-m', subject, `feat/domain/issue-${issue}`)
   }
@@ -73,7 +73,7 @@ test('재검증을 검증 차수별로 세고 main의 문서와 설정을 읽는
   })
 })
 
-test('리뷰 뒤 문서 밖을 고친 머지만 4번에 들어가고 머지 전 리뷰는 집계에서 빠진다', (t) => {
+test('처리 기록 없음에 문서 밖 커밋의 전후 근거를 붙이고 머지 전 리뷰는 빼 둔다', (t) => {
   const f = fixture(t)
   for (const issue of [120, 121]) {
     f.git('switch', '-qc', `feat/domain/issue-${issue}`)
@@ -91,12 +91,15 @@ test('리뷰 뒤 문서 밖을 고친 머지만 4번에 들어가고 머지 전 
   f.commit('docs: record a review without an issue merge')
   const { review } = f.report()
   assert.equal(review.beforeMerge, 1)
-  assert.deepEqual(review.withFix.rows.map(({ issue }) => issue), [120])
-  assert.deepEqual(review.withoutFix.rows.map(({ issue }) => issue), [121])
-  assert.equal(review.withFix.rows[0].commits.length, 1)
+  assert.deepEqual(review.withFix.rows, [])
+  assert.deepEqual(review.withoutFix.rows, [])
+  assert.equal(review.unknown.count, 2)
+  assert.deepEqual(review.unknown.rows.map(({ issue, findings, history }) => [
+    issue, findings.map(({ number }) => number), Boolean(history.before), Boolean(history.after),
+  ]), [[120, [1], true, true], [121, [1], true, false]])
 })
 
-test('제목보다 먼저 고쳤다고 리뷰에 기록된 경우 추정의 근거를 함께 보여 준다', (t) => {
+test('리뷰 절을 커밋하기 전에 수정했어도 처리 기록이 있으면 4번에 넣는다', (t) => {
   const f = fixture(t)
   f.git('switch', '-qc', 'feat/domain/issue-120')
   f.write('src/file.js', 'fix\n')
@@ -105,8 +108,85 @@ test('제목보다 먼저 고쳤다고 리뷰에 기록된 경우 추정의 근�
   f.commit('docs: record review and fix')
   f.merge(120, "Merge branch 'feat/domain/issue-120'")
   const report = f.report()
-  assert.equal(report.review.withoutFix.rows[0].documentedFix, true)
-  assert.match(formatReport(report), /#120.*리뷰 본문에 고침 기록 있음/)
+  assert.deepEqual(report.review.withFix.rows, [{ issue: 120, findings: [{ number: 1, source: 'scenario' }] }])
+  assert.equal(report.review.unknown.count, 0)
+  assert.match(formatReport(report), /4\. 리뷰 🔴를 고침[^\n]*\n  #120.*1번/)
+})
+
+test('같은 이슈의 번호별로 명시적 고침, 자유 문장, 고치지 않음과 기록 없음을 구분한다', (t) => {
+  const f = fixture(t)
+  f.git('switch', '-qc', 'feat/domain/issue-107')
+  f.scenario(107, REVIEW.replace('🔴 1 /', '🔴 7 /') + [
+    '### 🔴 7 — 수정이 필요하다',
+    '### 결함 처리',
+    '- 🔴 1 — 고침: 테스트를 확인했다.',
+    '2. 고침 — 입력 검사를 보강했다.',
+    '- 🔴 3 — 실제 Redis에서 재현하고 수정했다.',
+    '- 🔴 4 — 고치지 않음: 오탐으로 판단했다.',
+    '- 🔴 5 — 수정 전에는 1회 노출됐다. 수정 후에는 기대 결과를 확인할 예정이다.',
+    '- 🔴 6 — 재현 못함: 수정하지 않았다.',
+    '### 실행한 명령 목록',
+    '5. 수정 필요 여부를 확인했다.',
+    '',
+  ].join('\n'))
+  f.commit('docs: record numbered outcomes')
+  f.merge(107, "Merge branch 'feat/domain/issue-107'")
+  const report = f.report()
+  const numbers = (section) => section.rows.flatMap(({ findings }) => findings.map(({ number }) => number))
+  assert.deepEqual(numbers(report.review.withFix), [1, 2, 3])
+  assert.deepEqual(numbers(report.review.withoutFix), [4, 6])
+  assert.deepEqual(numbers(report.review.unknown), [5, 7])
+  assert.match(formatReport(report), /처리 기록 없음 2개.*추정/)
+})
+
+test('다른 머지를 통해 main에 들어온 이슈의 인접 처리 절과 수정 전후 표도 읽는다', (t) => {
+  const f = fixture(t)
+  f.git('branch', 'integrated-main')
+  f.git('switch', '-qc', 'feat/domain/issue-111')
+  f.scenario(111, REVIEW.replace('🔴 1 /', '🔴 4 /') + [
+    '## 결함 처리',
+    '| 결함 | 수정 전 | 수정 후 |',
+    '| --- | --- | --- |',
+    '| 🔴 1. 회차 혼합 | 7명 | 3명으로 같은 판을 반환한다. |',
+    '| 🔴 3. 결과 누락 | 실패 |  |',
+    '- 🔴 2 — 신규 테스트에서 수정 전 한 번 노출됐고, 수정 후에는 노출되지 않았다.',
+    '- 🔴 4 — 검증에서 재현 후 수정.',
+    '',
+  ].join('\n'))
+  f.commit('docs: record tabular and narrative outcomes')
+  f.merge(111, 'Merge pull request #99 from owner/feat/domain/issue-111', 'integrated-main')
+  f.git('switch', '-q', 'main')
+  f.git('-c', 'user.name=fixture', '-c', 'user.email=fixture@localhost', 'merge',
+    '-q', '--no-ff', '-m', "Merge remote-tracking branch 'origin/main'", 'integrated-main')
+  const { review } = f.report()
+  assert.deepEqual(review.withFix.rows[0].findings.map(({ number }) => number), [1, 2, 4])
+  assert.deepEqual(review.unknown.rows[0].findings, [{ number: 3 }])
+  assert.deepEqual(review.withoutFix.rows, [])
+})
+
+test('머지된 PR 본문은 시나리오에 처리 기록이 없는 번호만 보완한다', (t) => {
+  const f = fixture(t)
+  f.git('switch', '-qc', 'feat/domain/issue-113')
+  f.scenario(113, REVIEW.replace('🔴 1 /', '🔴 3 /') + '### 결함 처리\n- 🔴 1 — 고치지 않음: 오탐.\n')
+  f.commit('docs: record one outcome')
+  f.merge(113, 'Merge pull request #180 from owner/feat/domain/issue-113')
+  const report = f.report({
+    run(command, args, options) {
+      if (command !== 'gh') return spawnSync(command, args, options)
+      if (args.includes('--paginate')) return commentsRun([[]])(command, args, options)
+      assert.deepEqual(args, ['api', 'repos/{owner}/{repo}/pulls/180', '--jq', '.body // ""'])
+      return { status: 0, stdout: [
+        '## 요약', '- 🔴 3 고침. 이 줄은 리뷰 처리 기록이 아니다.',
+        '## 리뷰어가 봐줬으면 하는 것', '### 리뷰 결함 처리',
+        '1. 고침 — 시나리오와 달라도 시나리오 기록을 우선한다.',
+        '2. 고침 — 검사를 보강했다.',
+      ].join('\n') }
+    },
+  })
+  assert.deepEqual(report.review.withoutFix.rows[0].findings, [{ number: 1, source: 'scenario' }])
+  assert.deepEqual(report.review.withFix.rows[0].findings, [{ number: 2, source: 'pr', pr: 180 }])
+  assert.deepEqual(report.review.unknown.rows[0].findings, [{ number: 3 }])
+  assert.match(formatReport(report), /#113.*2번.*PR #180/)
 })
 
 test('🟡 처리 절이 없는 문서와 빈 절을 구분하고 장부를 오래된 순으로 읽는다', (t) => {

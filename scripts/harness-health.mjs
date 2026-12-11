@@ -83,10 +83,6 @@ function parseScenario(text, path, issue) {
   const scenarios = find('테스트 시나리오')
   const acTable = find(AC_TABLE)
   const decisions = find('🟡 처리')
-  const review = find(REVIEW)
-  const remedyHeading = review?.findIndex((line) => /^### 결함 처리\s*$/.test(line)) ?? -1
-  const documentedFix = remedyHeading >= 0 && review.slice(remedyHeading + 1)
-    .some((line) => /^-\s+(?:🔴\s*)?\d+(?:번)?\s+고침(?:[.\s]|$)/u.test(line))
   const summary = reviewSummary(lines)
   const existingCount = existing && tableRows(existing).filter(([name]) => !EMPTY_ITEM.test(name)).length
     + existing.filter((line) => {
@@ -102,7 +98,6 @@ function parseScenario(text, path, issue) {
     } : null,
     red: Number(summary?.[1] ?? 0),
     hasReviewSummary: summary !== null,
-    documentedFix,
     existing: existingCount ?? null,
     scenarios: scenarios?.filter((line) => /^\s*[-*+]\s+\[[ xX]\]\s+\S/.test(line)).length ?? null,
     decisions: decisions?.map((line) => DECISION.exec(line.trim())?.[2].split(' — ')[0]).filter(Boolean) ?? null,
@@ -159,52 +154,133 @@ function groupSkipComments(comments, reasons, list, take) {
   }
 }
 
+const ACTION_HEADING = /^(?:(?:코드 )?리뷰 )?결함 처리(?:$|[\s(:：])|^구현자 이견(?:$|\s)/
+const UNFIXED = /^(?:고치지 않|수정하지 않|수정 안|미수정|오탐|버림|남김|결함 아님|바로 통과[,，]\s*결함 아님|범위 밖|재현 못함|제안 줄 없음)/
+const FIXED = /^(?:고침|수정)(?:$|[.：:—–-])|^고침\s+(?!필요|예정|권장)/
+const PAST_FIX = /고쳤(?:다|고|으며|음)|수정(?:했(?:다|고|으며|음)|하였(?:다|고)|함)(?!\s*(?:이 필요|예정))|재현(?:한)?\s+후\s+수정(?:$|[.：:—–-])/
+const PAST_UNFIXED = /(?:고치지|수정하지)\s*않았(?:다|고|음)|오탐으로\s*판단했/
+
+function reviewActions(lines) {
+  const actions = new Map()
+  let inTreatment = false
+  let beforeAfterTable = false
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim().replace(/\*\*/g, '')
+    const heading = /^#{3,6}\s+(.+)$/.exec(line)?.[1]
+    if (heading || ACTION_HEADING.test(line)) {
+      inTreatment = ACTION_HEADING.test(heading ?? line)
+      beforeAfterTable = false
+      continue
+    }
+    const cells = tableCells(line)
+    if (!cells.length) beforeAfterTable = false
+    if (inTreatment && cells[0] === '결함' && cells[1] === '수정 전' && cells[2] === '수정 후'
+      && tableDivider(tableCells(lines[index + 1] ?? ''))) {
+      beforeAfterTable = true
+      continue
+    }
+    const finding = /^(?:[-*+]\s+)?(🔴\s*)?([1-9]\d*)(?:번|[.)])?(?=[\s:：—–-])\s*(?:[:：—–-]\s*)?(.+)$/
+      .exec(beforeAfterTable ? cells[0] : line)
+    if (!finding || (!inTreatment && !finding[1])) continue
+    const number = Number(finding[2])
+    const text = beforeAfterTable ? cells[2]?.trim() : finding[3]
+    if (!text) continue
+    let result
+    if (UNFIXED.test(text)) result = 'withoutFix'
+    else if (FIXED.test(text)) result = 'withFix'
+    else if (inTreatment) {
+      const modified = PAST_FIX.test(text) || /수정 전(?:에는|에)?\s+\S.*수정 후(?:에는|에)?\s+(?!\s|예정|예상|기대)\S/.test(text)
+        || (beforeAfterTable && text !== cells[1] && !EMPTY_ITEM.test(text))
+      const unmodified = PAST_UNFIXED.test(text)
+      if (modified !== unmodified) result = modified ? 'withFix' : 'withoutFix'
+    }
+    if (result) actions.set(number, actions.has(number) && actions.get(number) !== result ? null : result)
+  }
+  return actions
+}
+
+function scenarioReviewActions(sections, reviewIndex) {
+  const review = sections[reviewIndex]
+  const next = sections[reviewIndex + 1]
+  // 옛 문서는 리뷰 바로 뒤에 같은 수준의 결함 처리 절을 붙였다.
+  return reviewActions(next?.title === '결함 처리'
+    ? [...review.lines, '### 결함 처리', ...next.lines]
+    : review.lines)
+}
+
+function prReviewActions(body) {
+  const lines = splitSections(markdownLines(body)).flatMap(({ title, lines }) => {
+    if (ACTION_HEADING.test(title)) return ['### ' + title, ...lines]
+    return title === '리뷰어가 봐줬으면 하는 것' ? ['### ' + title, ...lines] : []
+  })
+  return reviewActions(lines)
+}
+
 function mergeCommits(git) {
   const merges = new Map()
-  for (const line of git(['log', '--first-parent', '--merges', '--format=%H %s', 'main']).split('\n')) {
-    const match = /^(\S+) Merge (?:pull request #\d+ from \S+\/issue-(\d+)|branch '(?:[^']*\/)?issue-(\d+)')\s*$/.exec(line)
+  for (const line of git(['log', '--topo-order', '--merges', '--format=%H %s', 'main']).split('\n')) {
+    const match = /^(\S+) Merge (?:pull request #(\d+) from \S+\/issue-(\d+)|branch '(?:[^']*\/)?issue-(\d+)')\s*$/.exec(line)
     if (!match) continue
-    const issue = Number(match[2] ?? match[3])
-    if (!merges.has(issue)) merges.set(issue, match[1])
+    const issue = Number(match[3] ?? match[4])
+    if (!merges.has(issue)) merges.set(issue, { sha: match[1], pr: match[2] ? Number(match[2]) : null })
   }
   return merges
 }
 
-function collectReviews(docs, git, readBlob, list) {
+function reviewHistory(git, readBlob, merge, path) {
+  const range = `${merge}^1..${merge}^2`
+  const candidates = git(['log', '--reverse', '--topo-order', '--format=%H',
+    '-G', '^[[:space:]]*##[[:space:]]+코드 리뷰[[:space:]]*$', range, '--', ':(literal)' + path])
+    .trim().split('\n')
+  const hasReview = (rev) => {
+    const doc = readBlob(rev, path, true)
+    return doc !== null && splitSections(markdownLines(doc)).some(({ title }) => title === REVIEW)
+  }
+  const anchor = candidates.find((sha) => sha && hasReview(sha) && !hasReview(sha + '^1'))
+  if (!anchor) return null
+
+  const codeCommit = (revision, ancestry = []) => git(['log', '--no-merges', '--max-count=1', '--format=%h',
+    '--extended-regexp', '--grep=^(fix|test|feat):', ...ancestry, revision,
+    '--', '.', ':(exclude,literal)' + path]).trim() || null
+  return { anchor: anchor.slice(0, 7), before: codeCommit(`${merge}^1..${anchor}^1`),
+    after: codeCommit(`${anchor}..${merge}^2`, ['--ancestry-path']) }
+}
+
+function collectReviews(docs, git, readBlob, readPrBody, list) {
   const merges = mergeCommits(git)
   const withFix = []
   const withoutFix = []
-  const missingAnchor = []
+  const unknown = []
   let beforeMerge = 0
-  for (const { issue, path, red, documentedFix } of docs.filter(({ red }) => red > 0)) {
+  for (const { issue, path, red, sections } of docs.filter(({ red }) => red > 0)) {
     const merge = merges.get(issue)
     if (!merge) {
       beforeMerge++
       continue
     }
-    const range = `${merge}^1..${merge}^2`
-    const candidates = git(['log', '--reverse', '--topo-order', '--format=%H',
-      '-G', '^[[:space:]]*##[[:space:]]+코드 리뷰[[:space:]]*$', range, '--', ':(literal)' + path]).trim().split('\n')
-    const hasReview = (rev) => {
-      const doc = readBlob(rev, path, true)
-      return doc !== null && splitSections(markdownLines(doc)).some(({ title }) => title === REVIEW)
+    const reviewIndex = sections.findIndex(({ title }) => title === REVIEW)
+    const local = scenarioReviewActions(sections, reviewIndex)
+    const body = merge.pr ? readPrBody(merge.pr) : null
+    const remote = body ? prReviewActions(body) : new Map()
+    const findings = { withFix: [], withoutFix: [], unknown: [] }
+    for (let number = 1; number <= red; number++) {
+      const result = local.has(number) ? local.get(number) : remote.get(number)
+      if (!result) findings.unknown.push({ number })
+      else findings[result].push(local.has(number) ? { number, source: 'scenario' } : { number, source: 'pr', pr: merge.pr })
     }
-    const anchor = candidates.find((sha) => sha && hasReview(sha) && !hasReview(sha + '^1'))
-    if (!anchor) {
-      missingAnchor.push(issue)
-      continue
-    }
-    const commits = git(['log', '--ancestry-path', '--no-merges', '--reverse', '--format=%h',
-      '--extended-regexp', '--grep=^(fix|test|feat):', `${anchor}..${merge}^2`,
-      '--', '.', ':(exclude,literal)' + path]).trim().split('\n').filter(Boolean)
-    const entry = { issue, red, anchor: anchor.slice(0, 7), commits, documentedFix: Boolean(documentedFix) }
-    const group = commits.length ? withFix : withoutFix
-    group.push(entry)
+    if (findings.withFix.length) withFix.push({ issue, findings: findings.withFix })
+    if (findings.withoutFix.length) withoutFix.push({ issue, findings: findings.withoutFix })
+    if (findings.unknown.length) unknown.push({
+      issue, findings: findings.unknown, history: reviewHistory(git, readBlob, merge.sha, path),
+    })
   }
-  const byRed = (a, b) => b.red - a.red || a.issue - b.issue
+  const summarize = (rows) => ({
+    count: rows.reduce((sum, row) => sum + row.findings.length, 0),
+    ...list(rows.sort((a, b) => b.findings.length - a.findings.length || a.issue - b.issue)),
+  })
   return {
-    estimate: true, beforeMerge, missing: docs.filter(({ hasReviewSummary }) => !hasReviewSummary).length,
-    missingAnchor: list(missingAnchor), withoutFix: list(withoutFix.sort(byRed)), withFix: list(withFix.sort(byRed)),
+    beforeMerge, missing: docs.filter(({ hasReviewSummary }) => !hasReviewSummary).length,
+    withFix: summarize(withFix), withoutFix: summarize(withoutFix), unknown: summarize(unknown),
   }
 }
 
@@ -251,6 +327,12 @@ export function collectReport({ cwd = process.cwd(), all = false, run = spawnSyn
     skip = groupSkipComments(pages.flat(), reasons, list, take)
   }
 
+  const readPrBody = (pr) => {
+    if (gh.status !== 0) return null
+    const result = exec('gh', ['api', `repos/{owner}/{repo}/pulls/${pr}`, '--jq', '.body // ""'])
+    return result.status === 0 ? result.stdout : null
+  }
+
   const ac = docs.flatMap((doc) => doc.ac ? [doc.ac] : [])
   const existing = docs.flatMap((doc) => doc.existing === null ? [] : [{
     issue: doc.issue, existing: doc.existing, total: doc.scenarios,
@@ -292,7 +374,7 @@ export function collectReport({ cwd = process.cwd(), all = false, run = spawnSyn
       missing: docs.length - ac.length, zero: ac.filter((doc) => doc.rechecks === 0).length,
       issues: list(ac.filter((doc) => doc.rechecks > 0).sort((a, b) => b.rechecks - a.rechecks || a.issue - b.issue)),
     },
-    review: collectReviews(docs, git, readBlob, list),
+    review: collectReviews(docs, git, readBlob, readPrBody, list),
     existing: { missing: docs.length - existing.length, issues: list(existing) },
     yellow: {
       missing: docs.length - recorded.length, recorded: recorded.length, decisions,
@@ -331,14 +413,22 @@ export function formatReport({ base, documents, skip, ac, review, existing, yell
     return `#${issue} 재검증 ${rechecks}회 · 최초 ${verdicts(initial)} · ${outcomes}`
   })
 
-  lines.push(`\n3. 리뷰 🔴 뒤 수정 커밋 없음 (오탐 의심 · 추정) · ${review.withoutFix.total}개`)
-  rows(review.withoutFix, ({ issue, red, anchor, documentedFix }) =>
-    `#${issue} 🔴 ${red} · 리뷰 절 ${anchor}${documentedFix ? " · 리뷰 본문에 고침 기록 있음" : ""}`)
-  lines.push(`\n4. 리뷰 🔴 뒤 수정 커밋 있음 (Green·Refactor에서 놓친 결함 · 추정) · ${review.withFix.total}개`)
-  rows(review.withFix, ({ issue, red, anchor, commits }) =>
-    `#${issue} 🔴 ${red} · 리뷰 절 ${anchor} · ${commits.join(" ")}`)
-  lines.push(`  🔴 기준 머지 전 ${review.beforeMerge}개 · 리뷰 요약 기록 없음 ${review.missing}개 · 머지 범위에 리뷰 절 추가 기록 없음 ${review.missingAnchor.total}개`)
-  rows(review.missingAnchor, (issue) => '#' + issue)
+  function reviewRow({ issue, findings }) {
+    const items = findings.map(({ number, pr }) => `${number}번${pr ? ' (PR #' + pr + ')' : ''}`)
+    return `#${issue} 🔴 ${items.join(' · ')}`
+  }
+  lines.push(`\n3. 리뷰 🔴를 고치지 않음 (오탐 의심) · ${review.withoutFix.count}개 (${review.withoutFix.total}개 이슈)`)
+  rows(review.withoutFix, reviewRow)
+  lines.push(`\n4. 리뷰 🔴를 고침 (Green·Refactor에서 놓친 결함) · ${review.withFix.count}개 (${review.withFix.total}개 이슈)`)
+  rows(review.withFix, reviewRow)
+  lines.push(`  처리 기록 없음 ${review.unknown.count}개 · 커밋 보조 근거 (추정)`)
+  rows(review.unknown, (row) => {
+    const { history } = row
+    if (!history) return reviewRow(row) + ' · 리뷰 절 추가 커밋 없음'
+    const evidence = (commit) => commit ? '있음 (' + commit + ')' : '없음'
+    return reviewRow(row) + ` · 리뷰 절 전 코드 커밋 ${evidence(history.before)} · 이후 코드 커밋 ${evidence(history.after)}`
+  }, '    ')
+  lines.push(`  🔴 기준 머지 전 ${review.beforeMerge}개 · 리뷰 요약 기록 없음 ${review.missing}개`)
 
   lines.push(`\n5. ${EXISTING} · 기록 없음 ${existing.missing}개`)
   rows(existing.issues, ({ issue, existing, total, percent }) =>
