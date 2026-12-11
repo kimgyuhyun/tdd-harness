@@ -11,7 +11,7 @@ PRD의 **사용자 스토리**를 브라우저에서 도는 시나리오로 옮�
 ```
 {prdDir}/{도메인}.md  §2 사용자 스토리
     ↓ /harness:e2e-write {도메인}
-{e2eDir}/{도메인}.spec.ts   →  브라우저로 실행 확인
+{e2eDir}/<E2E 파일>   →  브라우저로 실행 확인
 ```
 
 **사용법:** `/harness:e2e-write auth-member` (도메인 이름)
@@ -92,7 +92,7 @@ E2E는 한번 쓰면 계속 돌아가는 비용이라, 무엇을 담을지가 �
 
 그 다음 `{e2eConfig}` 경로에 설정 파일을 만든다. 아래는 **모노레포에서 web과 api를 함께 띄우는 경우의 예시**다. 포트·패키지 이름·기동 명령은 이 프로젝트의 것으로 바꾼다.
 
-```typescript
+```js
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
@@ -132,26 +132,21 @@ export default defineConfig({
 
 `api/health`를 준비 신호로 쓴다. DB 연결까지 확인해주므로 "서버는 떴는데 DB가 아직"인 상태에서 테스트가 시작되는 것을 막는다.
 
-`package.json`에 스크립트를 더하고, 그 이름을 `.claude/harness.json`의 `e2e`·`e2eReport`에 맞춘다.
-
-```json
-"test:e2e": "playwright test",
-"test:e2e:ui": "playwright test --ui"
-```
+설정의 `{e2e}`·`{e2eReport}` 명령에 프로젝트 스크립트가 필요하면 스크립트를 더하고, 이름을 설정과 맞춘다.
 
 ### 4. 시나리오를 작성한다
 
-파일 위치와 이름은 설정의 `{e2eDir}` 아래다.
+파일은 설정의 `{e2eDir}` 아래에 둔다.
 
 ```
 {e2eDir}/
 ├── fixtures/          로그인 등 공통 준비
-└── {도메인}.spec.ts
+└── {도메인}.spec.ts   파일 이름은 {conventions}의 규칙을 따른다
 ```
 
 설정 파일은 `{e2eConfig}`에 둔다.
 
-**확장자를 `.spec.ts`로 쓴다.** 단위 테스트는 `.test.ts`다. 둘을 구분해야 Vitest가 E2E를 잘못 수집하지 않고, 파일명만 보고도 어느 쪽인지 안다.
+단위 테스트와 E2E 파일은 이름으로 구분한다. 이름 규칙은 `{conventions}`를 따른다.
 
 `describe`는 사용자 스토리 단위로, `test`는 그 스토리의 구체적 흐름으로 묶는다.
 
@@ -182,7 +177,7 @@ DB를 직접 열거나 내부 상태를 확인하지 않는다. **화면에 보�
 
 ### 선택자는 역할과 이름으로 잡는다
 
-```typescript
+```js
 // 좋다 — 사용자가 화면을 인식하는 방식 그대로
 await page.getByRole('button', { name: '인증 코드 받기' }).click();
 await page.getByLabel('이메일').fill(email);
@@ -199,7 +194,7 @@ CSS 클래스와 DOM 구조는 리팩토링에서 바뀐다. **역할과 이름�
 
 ### 기다림을 직접 만들지 않는다
 
-```typescript
+```js
 // 나쁘다 — 느린 기계에서 깨지고, 빠른 기계에서 시간을 버린다
 await page.waitForTimeout(2000);
 
@@ -213,7 +208,7 @@ Playwright의 단언은 조건이 참이 될 때까지 재시도한다. `waitFor
 
 각 테스트가 자기 데이터를 만들고, 실행 순서에 기대지 않는다.
 
-```typescript
+```js
 // 테스트마다 다른 이메일. 앞 테스트가 남긴 계정과 부딪히지 않는다
 const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 ```
