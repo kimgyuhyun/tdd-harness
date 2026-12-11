@@ -6,6 +6,8 @@
 
 적용 사례: [live-streaming-project](https://github.com/kimgyuhyun/live-streaming-project). 이슈 PR마다 `docs:` → `test:` → `feat:` → `refactor:` 단계 커밋이 남아 있다. 스킬 본문에 나오는 `#N`은 이 저장소의 이슈 번호다.
 
+규칙이 생긴 배경과 실제 사례는 [docs/rationale.md](docs/rationale.md)에 모았다.
+
 ## 지키는 규칙
 
 - **손대기 전에 경로를 정한다.** `harness:triage`가 변경 요청을 경량 변경·가벼운 이슈·기획 3단계로 나누고 루프를 정한다. 자율 루프는 이슈의 "건드리는 것" 밖으로 나가면 멈추고, code-reviewer가 diff와 대조한다.
