@@ -8,9 +8,9 @@
 //   node auto-loop.mjs next                  다음 이슈와 base. 만들지 않을 이슈면 사유
 //   node auto-loop.mjs precheck N            AC·워킹트리·브랜치·도커·gh 확인 → 검수 agent 프롬프트
 //   node auto-loop.mjs judge N --check <파일> 검수 agent JSON 판정
-//   node auto-loop.mjs prompt N              만드는 agent 프롬프트. 다시 부르면 재시도(한 번까지)
+//   node auto-loop.mjs prompt N              만드는 agent 프롬프트(1~3단계, 교대 뒤에는 4~6단계). 죽은 뒤 다시 부르면 재시도(두 agent 합쳐 이슈에 한 번까지)
 //   node auto-loop.mjs security-scope N      이슈의 base..HEAD에서 보안 스캔 대상과 근거를 계산
-//   node auto-loop.mjs judge N --json <파일> 만드는 agent JSON 판정 (시나리오 대조·범위 대조 포함)
+//   node auto-loop.mjs judge N --json <파일> 만드는 agent JSON 판정 (1~3단계 agent의 OK는 교대, 4~6단계 agent는 시나리오 대조·범위 대조 포함)
 //   node auto-loop.mjs pr-prompt N           PR agent 프롬프트. 다시 부르면 재시도(한 번까지)
 //   node auto-loop.mjs judge N --pr <파일>   PR agent JSON으로 판정을 마친다
 //   node auto-loop.mjs finish N [--reason 코드] [--note 문장]  남은 변경 stash, 진행 한 줄, 상태 기록, SKIP이면 코멘트 본문 파일
@@ -586,15 +586,18 @@ function cmdPrompt(c, [n]) {
   if (!e.checkCautions || e.verdict) return { ok: false, error: `#${n}은 개발 전 이슈 검수를 통과하지 않았다` }
   const late = timeCheck(c, e)
   if (late) return saveState(c, s), late
-  // agent가 죽으면 딱 한 번만 다시 띄운다. 두 번째로 죽으면 재시도하지 않고 사람에게 넘긴다
-  if (e.attempts >= 2) {
+  // agent가 죽으면 이슈 하나에 딱 한 번만 다시 띄운다. 1~3단계 agent와 4~6단계 agent를 합쳐 세고, 두 번째로 죽으면 사람에게 넘긴다.
+  // 교대로 4~6단계 agent를 처음 띄우는 것은 재시도가 아니므로 띄운 횟수에서 하나를 뺀다
+  const stage = e.stage ?? 1
+  const tries = e.attempts - (e.handoffAttempts ?? 0)
+  if (e.attempts - (stage === 4 ? 1 : 0) >= 2) {
     verdict(c, e, 'SKIP', 'agent_died_2x')
     saveState(c, s)
     return { ok: false, issue: e.issue, reason: 'agent_died_2x', next: 'finish' }
   }
   const p = promptParts()
   let stashed = false
-  if (e.attempts === 1) {
+  if (tries === 1) {
     // 재시도 agent는 stash를 되살리지 않고 마지막 단계 커밋부터 다시 한다 — 반쯤 쓴 변경은 믿을 수 없다
     stashed = stashLeftovers(e.issue)
     const { reason } = precheck(c, e, true)
@@ -606,17 +609,20 @@ function cmdPrompt(c, [n]) {
   }
   const vars = baseVars(c, e)
   vars['{자율 모드 블록}'] = fillPrompt(p.auto, vars)
+  vars['{시작 단계}'] = stage
   vars[p.make.match(/\{precheck 결과 한 줄[^}]*\}/)?.[0] ?? '{precheck 결과 한 줄}'] = e.precheck
   let prompt = fillPrompt(p.make, vars)
-  if (e.attempts === 1) prompt += '\n\n' + fillPrompt(p.retry, vars)
+  if (tries === 1) prompt += '\n\n' + fillPrompt(p.retry, vars)
   prompt = prompt.split('{JSON 스키마}').join(c.schema)
+  // 1~3단계의 값(시나리오·테스트 수, Red 기록)은 앞 agent만 안다. 4~6단계 agent가 JSON을 채울 때 옮겨 쓴다
+  if (stage === 4) prompt += '\n\n앞 agent(1~3단계)가 낸 JSON:\n' + JSON.stringify(e.agent)
   if (e.checkCautions.length) {
     prompt += '\n\n개발 전 이슈 검수에서 남긴 주의할 점 (이슈 범위와 AC 안에서 반영한다):\n'
       + e.checkCautions.map((caution) => `- ${caution}`).join('\n')
   }
   e.attempts++
   saveState(c, s)
-  return { ok: true, issue: e.issue, subagent_type: 'harness:issue-worker', attempt: e.attempts, stashed, prompt, next: 'judge' }
+  return { ok: true, issue: e.issue, subagent_type: 'harness:issue-worker', stage: stage === 4 ? '4~6' : '1~3', attempt: tries + 1, stashed, prompt, next: 'judge' }
 }
 
 function securityScope(c, e, tip) {
@@ -699,6 +705,22 @@ function judgeIssueCheck(c, s, e, file) {
   return { ok: false, issue: e.issue, reason, next: 'finish' }
 }
 
+// 1~3단계 agent는 Green 커밋 뒤에 끝난다. 보고를 믿지 않고 브랜치의 feat: 커밋으로 확인한 뒤 4~6단계를 새 agent에게 맡긴다.
+// 한 agent가 6단계까지 가면 Green까지 쌓인 대화(#130 19.3만·#131 13.2만 토큰)를 뒤의 호출마다 다시 읽는다
+function handoff(c, s, e) {
+  const log = run('git', ['log', '--format=%s', `${e.base}..${e.branch}`], { cwd: c.top })
+  if (log.code !== 0 || !log.out.split('\n').some((subject) => /^feat(\([^)]*\))?:/.test(subject))) {
+    verdict(c, e, 'SKIP', 'handoff_without_green')
+    saveState(c, s)
+    return { ok: false, issue: e.issue, reason: 'handoff_without_green', next: 'finish' }
+  }
+  e.stage = 4
+  e.handoffAttempts = e.attempts
+  e.schemaRetries = 0
+  saveState(c, s)
+  return { ok: true, issue: e.issue, action: 'handoff', next: 'prompt' }
+}
+
 function cmdJudge(c, [n], opts) {
   const s = loadState(c)
   const e = entryOf(s, n)
@@ -718,6 +740,7 @@ function cmdJudge(c, [n], opts) {
   }
   e.agent = json
   json.needs_decision = partialDecision(json, e.issue)
+  if ((e.stage ?? 1) < 4 && json.status !== 'SKIP') return handoff(c, s, e)
   let check = null
   let scope = null
   let yellow = null

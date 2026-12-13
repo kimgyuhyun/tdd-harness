@@ -20,7 +20,7 @@ for (const file of spawners) {
 }
 
 // wait_agent는 timeout_ms를 빼면 30초마다 깨어나 대화 전체를 다시 읽는다.
-// 하위 에이전트를 기다리는 쪽이 읽는 문서마다 최대값을 적어 두었는지 본다.
+// 하위 에이전트를 기다리는 쪽이 읽는 문서마다 10분 대기를 적어 두었는지 본다.
 const waiters = [
   'skills/tdd-auto-loop/codex.md',
   'skills/tdd-loop/codex.md',
@@ -28,14 +28,42 @@ const waiters = [
 ]
 
 for (const file of waiters) {
-  test(`${file} — 하위 에이전트를 최대 대기 시간으로 기다리게 한다`, () => {
+  test(`${file} — 하위 에이전트를 10분 단위로 기다리게 한다`, () => {
     const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
-    assert.match(text, /`?wait_agent`?에 `?timeout_ms: 3600000`?/, 'wait_agent 대기 시간 지시 없음')
+    assert.match(text, /`?wait_agent`?에 `?timeout_ms: 600000`?/, 'wait_agent 대기 시간 지시 없음')
   })
 }
+
+// 메인이 대기 사이에 상태를 확인하면 호출마다 대화 전체를 다시 읽는다(이슈 131: 메인 토큰의 87%).
+const mains = [
+  'skills/tdd-auto-loop/codex.md',
+  'skills/tdd-loop/codex.md',
+]
+
+for (const file of mains) {
+  test(`${file} — 대기 사이에 아무것도 확인하지 않게 한다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /대기와 대기 사이에는 아무것도 하지 않는다/, '대기 사이 확인 금지 지시 없음')
+    assert.match(text, /\| 이런 생각이 들면 \| 대신 \|/, '핑계 표 없음')
+  })
+}
+
+test('agents/issue-worker.toml — 대기 사이에 검증자·리뷰어를 들여다보지 않게 한다', () => {
+  const text = readFileSync(new URL('../agents/issue-worker.toml', import.meta.url), 'utf8')
+  assert.match(text, /대기 사이에 검증자·리뷰어의 상태를 확인하지 않는다/, '대기 사이 확인 금지 지시 없음')
+})
 
 // 하위 에이전트의 send_message는 호출 하나마다 그 대화 전체를 다시 읽는다.
 test('agents/issue-worker.toml — 부모에게 진행 메시지를 보내지 않게 한다', () => {
   const text = readFileSync(new URL('../agents/issue-worker.toml', import.meta.url), 'utf8')
   assert.match(text, /send_message 로 진행 상황을 보내지 않는다/, '진행 메시지 금지 지시 없음')
+})
+
+// 오래 걸리는 셸 명령을 모델 호출마다 write_stdin으로 들여다보면 호출마다 대화 전체를 다시 읽는다
+// (이슈 130·131: 작업 agent 토큰의 약 10%). exec 셀 하나 안에서 끝날 때까지 기다리게 한다.
+test('agents/issue-worker.toml — 긴 셸 명령을 exec 셀 하나 안에서 기다리게 한다', () => {
+  const text = readFileSync(new URL('../agents/issue-worker.toml', import.meta.url), 'utf8')
+  assert.match(text, /exec 셀 하나 안에서 명령이 끝날 때까지 기다린다/, '셀 하나 안 대기 지시 없음')
+  assert.match(text, /write_stdin 을 10~60초 간격으로 모델 호출마다 따로 부르지 않는다/, '짧은 폴링 금지 지시 없음')
+  assert.match(text, /wait 에 yield_time_ms: 600000/, '셀이 일찍 돌아올 때의 wait 값 없음')
 })
