@@ -54,7 +54,7 @@
 | `scripts/prd-candidates.mjs` | diff에서 PRD에 적힐 만한 결정 후보를 뽑아 PRD에 이름이 있는지 표시한다 |
 | `scripts/harness-health.mjs` | 지난 이슈 기록에서 하네스가 자주 막히는 곳을 집계한다. 필요할 때 직접 돌린다(아래 「하네스 점검」) |
 | `evals/run.mjs` | 규칙이 실제 실행에서 지켜지는지 과거 이슈로 여러 번 돌려 채점한다. 루프와 따로 돈다 |
-| `scripts/rules-single-source.test.mjs` · `stack-neutral.test.mjs` | 하네스 자체 테스트. 같은 규칙이 여러 문서에 복사되거나, 스킬·agent 문서에 특정 스택 이름이 섞이면 실패한다 |
+| `scripts/rules-single-source.test.mjs` · `stack-neutral.test.mjs` · `codex-spawn.test.mjs` | 하네스 자체 테스트. 같은 규칙이 여러 문서에 복사되거나, 스킬·agent 문서에 특정 스택 이름이 섞이거나, Codex에서 하위 에이전트를 띄우는 문서에 `fork_turns: "none"`이 빠지면 실패한다 |
 
 **스킬 이름에 `harness:` 접두사가 붙는다.** 그래서 같은 이름의 프로젝트 스킬(`/tdd-red` 등)이 있어도 서로 덮지 않고 둘 다 뜬다. 에이전트는 반대로 프로젝트/개인 쪽이 플러그인을 덮으므로, 스킬 안에서는 항상 범위 이름 `harness:ac-verifier`로 부른다.
 
