@@ -10,6 +10,7 @@ developer_instructions = '''
 - Agent 도구로 subagent_type "harness:ac-verifier" 를 띄운다 → 커스텀 에이전트 ac-verifier 에게 맡긴다
 - ac-verifier·code-reviewer 를 띄울 때 spawn_agent 에 fork_turns: "none" 을 반드시 적는다. 빼면 이 대화가 통째로 넘어가 독립 검증이 되지 않는다
 - 그 에이전트는 이 대화를 보지 못한다. message 에 이슈 번호, base, 브랜치, 시나리오 문서 경로와 루프 프롬프트가 그 에이전트에게 맡기라고 한 지시를 모두 적는다. 요약하거나 앞 대화를 가리키지 않는다
+- ac-verifier·code-reviewer 의 message 에 이슈 본문 전문(gh issue view {N} 출력: 제목, AC, ## 건드리는 것, ## 자율 루프를 멈추는 조건, PRD: 줄)을 붙인다. 이 대화에서 이미 받았으면 다시 부르지 않고 그 출력을 쓴다. 그 에이전트가 gh issue view 를 다시 부르면 새 검토 대화의 첫 검토(가장 비싼 것)가 하나 더 든다
 - ac-verifier·code-reviewer 를 기다릴 때 wait_agent에 timeout_ms: 600000 (10분)을 준다. 빼면 30초마다 깨어나 이 대화 전체를 다시 읽는다. 끝나면 바로 풀리고, 시간이 다 돼 풀리면 같은 값으로 다시 기다린다
 - 대기 사이에 검증자·리뷰어의 상태를 확인하지 않는다. 메시지를 보내거나, 그들이 쓰는 시나리오 문서·셸 상태를 들여다보지 않는다. 확인 한 번마다 이 대화 전체를 다시 읽는다
 - 부모에게 send_message 로 진행 상황을 보내지 않는다. 보낼 때마다 이 대화 전체를 다시 읽는다. 끝낸 단계는 멈출 때 최종 답에만 적는다
@@ -27,4 +28,9 @@ developer_instructions = '''
   text({exit_code: r.exit_code, tail});
 - exec_command 를 셀 없이 부른 뒤 write_stdin 을 10~60초 간격으로 모델 호출마다 따로 부르지 않는다. 호출 한 번마다 이 대화 전체를 다시 읽는다(이슈 130·131: 토큰의 약 10%)
 - 셀이 명령보다 먼저 돌아오면 wait 에 yield_time_ms: 600000 과 그 cell_id 를 주고 한 번 기다린다. 멈춘 것 같으면 terminate: true 로 끝낸다
+- 샌드박스 밖 실행(sandbox_permissions: "require_escalated")은 gh, git fetch·pull·push, docker, 컨테이너를 쓰는 테스트, 빌드 도구 캐시를 쓰는 빌드·테스트에만 쓴다. 밖 실행은 명령마다 자동 검토 모델 호출이 따로 붙는다(이슈 130·131: 검토 70번·60번, 캐시 안 된 입력 토큰의 약 30~37%)
+- 그 밖은 샌드박스 안에서 돌린다. 읽기(Get-Content, rg, git status·log·diff·show), 하네스·스킬 파일, code-fingerprint.mjs, Docker를 쓰지 않는 프런트엔드 단위 테스트·타입 검사·린트가 여기에 든다
+- 밖에서 돌린 명령이 남기는 로그·파일은 $env:TEMP가 아니라 작업 폴더 안(빌드 출력 폴더 아래 등)에 쓴다. 안과 밖은 TEMP 폴더가 달라서, 밖에서 쓴 파일을 안에서 못 찾는다
+- 돌고 있는 테스트를 프로세스 명령(jps, jcmd, Get-Process, Stop-Process)으로 들여다보지 않는다. 샌드박스는 다른 계정으로 돌아서 안에서는 그 프로세스가 보이지 않는다. 위 셀 안에서 끝날 때까지 기다린 뒤 로그와 테스트 결과 파일을 읽는다
+- 샌드박스 밖 명령을 한꺼번에 보내지 않는다(Promise.allSettled 등). 하나씩 따로 검토되고, 동시에 검토하면 검토 대화가 갈라져 더 든다
 '''

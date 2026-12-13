@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -130,6 +130,32 @@ test('코드 지문은 스테이지와 무관하며 시나리오와 무시 경�
   git('add', '--all')
   git('commit', '-qm', 'feat: add code')
   assert.equal(cli(changed.stdout.trim()).status, 0, '검증한 코드의 커밋은 지문을 바꾸지 않는다')
+})
+
+// Codex 샌드박스에서는 .git이 읽기 전용이다. 지문 계산이 저장소의 객체 폴더에 쓰면
+// 샌드박스 밖 실행과 자동 검토가 하나 더 든다. 객체 파일의 수와 수정 시각이 그대로인지 본다.
+test('코드 지문은 저장소의 객체 폴더에 쓰지 않고 임시 폴더를 남기지 않는다', (t) => {
+  const { git, write } = fixture(t, './code-fingerprint.mjs')
+  const cwd = git('rev-parse', '--show-toplevel')
+  const objects = git('rev-parse', '--path-format=absolute', '--git-path', 'objects')
+  const snapshot = () => readdirSync(objects, { recursive: true })
+    .map((file) => join(objects, file))
+    .filter((file) => statSync(file).isFile())
+    .map((file) => `${file} ${statSync(file).mtimeMs}`)
+    .sort()
+  const temp = mkdtempSync(join(tmpdir(), 'harness-fingerprint-temp-'))
+  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  write('new code.txt', 'new source\n')
+  const before = snapshot()
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./code-fingerprint.mjs', import.meta.url))], {
+    cwd, encoding: 'utf8', env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(snapshot(), before, '저장소 객체 폴더가 바뀌었다')
+  assert.deepEqual(readdirSync(temp), [], '임시 폴더가 남았다')
+  git('add', '--all')
+  git('commit', '-qm', 'feat: add code')
+  assert.equal(result.stdout.trim(), git('rev-parse', 'HEAD^{tree}'), '지문은 커밋한 트리와 같다')
 })
 
 test('코드 지문이 유효한 해시가 아니면 불일치와 구분한다', (t) => {

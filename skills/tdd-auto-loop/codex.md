@@ -43,6 +43,13 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 
 이 오류를 샌드박스 안에서 보고 `gh_unauthenticated`·`docker_off` 같은 사유로 SKIP하지 않는다. 샌드박스 밖으로 다시 돌린 뒤에도 실패하면 그때가 진짜 사유다. 자동 검토가 요청을 거부하면 그 거부 사유를 적고 SKIP한다. 전체 접근으로 바꾸거나 Codex를 다른 설정으로 다시 띄우는 요청은 하지 않는다(자동 검토가 거부한다).
 
+**샌드박스 밖으로 올리는 것은 위 표의 명령뿐이다.** 밖 실행은 명령마다 자동 검토 모델 호출이 따로 붙는다(이슈 130·131: 검토 70번·60번, 캐시 안 된 입력 토큰의 약 30~37%).
+
+- 그 밖은 샌드박스 안에서 돌린다. 읽기(`Get-Content`·`rg`·`git status`·`git log`·`git diff`·`git show`), 하네스·스킬 파일, `code-fingerprint.mjs`, Docker를 쓰지 않는 프런트엔드 단위 테스트·타입 검사·린트가 여기에 든다.
+- 밖에서 돌린 명령이 남기는 로그·파일은 `$env:TEMP`가 아니라 작업 폴더 안(빌드 출력 폴더 아래 등)에 쓴다. 안과 밖은 TEMP 폴더가 달라서, 밖에서 쓴 파일을 안에서 못 찾고 다시 밖으로 올리게 된다.
+- 돌고 있는 테스트를 프로세스 명령(`jps`·`jcmd`·`Get-Process`·`Stop-Process`)으로 들여다보지 않는다. 샌드박스는 다른 계정으로 돌아서 안에서는 그 프로세스가 보이지 않는다. 명령이 끝날 때까지 기다린 뒤(작업 agent의 긴 명령 규칙) 로그와 테스트 결과 파일을 읽는다.
+- 샌드박스 밖 명령을 한꺼번에 보내지 않는다(`Promise.allSettled` 등). 하나씩 따로 검토되고, 동시에 검토하면 검토 대화가 갈라져 더 든다.
+
 ## Windows에서 읽기 전용 검수 실행
 
 하위 에이전트가 `app runtime provisioning service is unavailable; refusing helper fallback`으로 멈추고 Windows 샌드박스 로그에 `protected Core registration is missing or out of date`가 있으면 `elevated`의 Registered Core 등록을 확인한다. 서비스가 실행 중이어도 등록이 없으면 하위 에이전트가 읽기 명령을 시작하지 못한다.
