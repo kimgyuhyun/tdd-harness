@@ -1,6 +1,6 @@
 ---
 name: tdd-auto-loop
-description: 이슈를 사람에게 묻지 않고 순서대로 계속 만드는 자율 루프. 이슈 하나는 한 agent가 시나리오부터 보안 점검까지 통째로 끝내고 PR은 새 agent가 올리며, 끝나면 다음 이슈로 바로 넘어간다. {buildOrder}에 적힌 순서대로 끝까지 간다. {buildOrder}의 루프 열이 `승인`인 이슈는 만들지 않고 사람 차례(/harness:tdd-loop)로 넘긴다. 막히면 사람에게 묻지 않고 이슈에 코멘트를 남기고 그 이슈만 건너뛴다. 사용자가 "/harness:tdd-auto-loop", "/harness:tdd-auto-loop 12", "쭉쭉 진행", "계속 만들어", "알아서 완주해줘", "무인으로 진행"이라고 할 때 사용한다. 번호를 주면 그 이슈부터, 안 주면 {buildOrder}의 다음 미완료 이슈부터 시작한다.
+description: 이슈를 사람에게 묻지 않고 순서대로 계속 만드는 자율 루프. 이슈 하나는 시나리오부터 Green까지 한 agent가, AC 검증부터 보안 점검까지 새 agent가 맡고 PR은 또 새 agent가 올리며, 끝나면 다음 이슈로 바로 넘어간다. {buildOrder}에 적힌 순서대로 끝까지 간다. {buildOrder}의 루프 열이 `승인`인 이슈는 만들지 않고 사람 차례(/harness:tdd-loop)로 넘긴다. 막히면 사람에게 묻지 않고 이슈에 코멘트를 남기고 그 이슈만 건너뛴다. 사용자가 "/harness:tdd-auto-loop", "/harness:tdd-auto-loop 12", "쭉쭉 진행", "계속 만들어", "알아서 완주해줘", "무인으로 진행"이라고 할 때 사용한다. 번호를 주면 그 이슈부터, 안 주면 {buildOrder}의 다음 미완료 이슈부터 시작한다.
 disable-model-invocation: true
 ---
 
@@ -37,13 +37,14 @@ node "$A" start [N]                       한 번. ok:false면 message를 사람
   {검수 agent의 JSON}
   EOF
                                           ok:false면 → finish
-  node "$A" prompt N                      ok:false면 → finish
-     Agent 도구로 subagent_type·prompt 그대로 띄운다. 끝나면 마지막 JSON 블록을 그대로 넘긴다
+  node "$A" prompt N                      ok:false면 → finish. stage가 1~3이면 Green까지, 4~6이면 보안 점검까지 맡는 agent다
+     Agent 도구로 subagent_type·prompt 그대로 새 agent를 띄운다. 끝나면 마지막 JSON 블록을 그대로 넘긴다
      [만드는 agent의 6단계] node "$A" security-scope N
   node "$A" judge N --json - <<'EOF'
   {agent의 JSON}
   EOF
                                           action:"resend"면 SendMessage로 같은 agent에게 JSON만 다시 받아 judge를 한 번 더
+                                          action:"handoff"면 prompt N으로 돌아가 4~6단계 agent를 새로 띄운다
                                           ok:false면 → finish
   node "$A" pr-prompt N                   ok:false면 → finish
      Agent 도구로 subagent_type·prompt 그대로 띄운다. 끝나면
@@ -57,7 +58,7 @@ node "$A" report                          report를 그대로 보인다
 ```
 
 - 이슈 검수 agent가 JSON 없이 끝나면 빈 입력으로 `judge N --check -`를 부른다. 형식이 어긋나거나 막는 빈칸이 나와도 같은 이슈를 다시 검수하지 않는다.
-- **만드는 agent 또는 PR agent가 죽으면**(사망·정지·오류로 JSON 없이 끝남) 같은 명령(`prompt N` 또는 `pr-prompt N`)을 다시 부르고 받은 프롬프트로 다시 띄운다. 재시도 문구·stash·한도(한 번)는 스크립트가 붙이고 센다. 두 번째로 죽으면 `ok:false`가 온다 — 다시 띄우지 않는다.
+- **만드는 agent 또는 PR agent가 죽으면**(사망·정지·오류로 JSON 없이 끝남) 같은 명령(`prompt N` 또는 `pr-prompt N`)을 다시 부르고 받은 프롬프트로 다시 띄운다. 재시도 문구·stash·한도(이슈마다 한 번 — 1~3단계·4~6단계 agent를 합쳐 센다. PR agent는 따로 한 번)는 스크립트가 붙이고 센다. 두 번째로 죽으면 `ok:false`가 온다 — 다시 띄우지 않는다.
 - `action:"manual"`은 실패가 아니라 사람 차례다. finish만 부르고 코멘트를 달지 않는다(`comment_file`도 오지 않는다). 번호를 주고 시작한 이슈가 `승인`이면 `/harness:tdd-loop {N}`으로 하라고 알린다.
 - 한 이슈가 막혀도 루프는 멈추지 않는다. 그 이슈만 finish하고 next로 간다. 브랜치와 커밋은 되돌리지 않는다.
 - 스크립트가 `{"ok":false,"error":…}`(종료 코드 2)로 끝나면 설정·사용법 문제다. 추측해서 이어 가지 말고 그 메시지를 사람에게 알리고 멈춘다. `.claude/harness.json`이 없으면 대신 만들지 않고 하네스 README의 예시를 보고 만들자고 안내한다.

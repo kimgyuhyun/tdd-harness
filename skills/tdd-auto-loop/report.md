@@ -45,6 +45,8 @@
 
 만드는 agent는 `pr_url`·`e2e`를 `null`로 낸다. 메인이 PR agent의 JSON으로 채운다(`commit`도 PR agent 값으로 덮는다).
 
+1~3단계 agent가 Green 커밋 뒤에 내는 `OK` JSON은 판정하지 않는다. `judge`는 브랜치의 `feat:` 커밋만 확인하고 4~6단계 agent를 띄우게 한다. 아래 집계 규칙은 4~6단계 agent의 JSON에 적용한다. 1~3단계 agent의 `SKIP`은 그대로 판정한다.
+
 `ac_passed`는 **✅만 셌을 때 전부인지**다. `ac_partial`은 **⚠️ 부분 충족의 개수**다. 둘을 나눠 두는 이유가 있다. 실제로 AC 하나가 ⚠️인 채로 `ac_passed: true`가 나와 그대로 머지된 적이 있다. 판정에 ⚠️를 담을 칸이 없으면 agent는 그걸 ✅ 쪽으로 반올림한다.
 
 `ac_*`는 첫 검증의 전체 판정으로 집계한다. 4-1에서 재검증했다면 해당 AC의 판정만 새 결과로 바꾼 뒤 집계한다. 첫 검증의 ✅는 그대로 반영하며, `ac_total`은 전체 AC 수다.
@@ -91,6 +93,7 @@
 | `collect_mismatch`      | `check-scenarios.mjs`가 불일치를 냈다      |
 | `scenario_check_error`  | `check-scenarios.mjs`가 대조를 못 했다 (문서·설정·git 오류, 종료 코드 2) |
 | `green_failed`          | tdd-green의 재시도 한도까지 갔는데 통과하지 못했다 |
+| `handoff_without_green` | 1~3단계 agent가 `OK`로 끝났는데 이슈 브랜치에 `feat:` 커밋이 없다 |
 | `ac_gap`                | AC 충족이 확인되지 않았다 (❌ 또는 ⚠️ 부분 충족) |
 | `review_defect`         | 코드 리뷰 🔴 중 제안 시나리오가 없어 고치지 못한 것이 남았다 |
 | `refactor_broke_tests`  | 롤백 후에도 테스트가 깨져 있다             |

@@ -181,7 +181,7 @@ test('judgeRows: 여러 줄에 걸리면 표 순서대로 모으고 첫 것이 �
   assert.deepEqual(judgeRows(AGENT, { scenarioExit: 0, scope: null }), [], '시나리오 문서를 못 읽으면 범위 줄은 건너뛴다(대조 스크립트가 2를 낸다)')
 })
 
-function loopFixture(t, baseFiles = {}) {
+function loopFixture(t, baseFiles = {}, entry = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'harness-auto-loop-'))
   t.after(() => rmSync(cwd, { recursive: true }))
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
@@ -206,13 +206,14 @@ function loopFixture(t, baseFiles = {}) {
   git('switch', '-qc', AGENT.branch)
   write('.git/harness-auto-loop.json', JSON.stringify({
     order: [],
-    issues: { [AGENT.issue]: { issue: AGENT.issue, base: 'main', branch: AGENT.branch, startedAt: Date.now(), schemaRetries: 0 } },
+    issues: { [AGENT.issue]: { issue: AGENT.issue, base: 'main', branch: AGENT.branch, startedAt: Date.now(), schemaRetries: 0, ...entry } },
   }))
   return { git, write, commit, cli }
 }
 
+// judge의 판정표는 4~6단계 agent의 JSON에 적용된다(1~3단계 agent의 OK는 교대로 넘어간다)
 function judgeFixture(t, { yellow = 0, summary, decisions = [], baseFiles } = {}) {
-  const fixture = loopFixture(t, baseFiles)
+  const fixture = loopFixture(t, baseFiles, { stage: 4 })
   fixture.write('scenarios/issue-4.md', [
     '## 테스트 시나리오',
     '- [ ] [정상] `f` — should work',
@@ -561,12 +562,81 @@ test('개발 전 이슈 검수: 합계가 10개를 넘어도 막는 빈칸 6개�
   assert.deepEqual(state().agent.needs_decision.question.split(' / '), questions)
 })
 
+function handoffFixture(t) {
+  const fixture = loopFixture(t, {}, { precheck: 'precheck OK', checkCautions: [], attempts: 0, prAttempts: 0 })
+  const finishStage3 = (subject) => {
+    fixture.write('feature.ts', 'export const done = true\n')
+    fixture.git('add', '--all')
+    fixture.git('commit', '-qm', subject)
+    fixture.git('switch', '-q', 'main')
+  }
+  const judge = (report) => fixture.cli(['judge', String(AGENT.issue), '--json', '-'], JSON.stringify({ ...AGENT, ...report }))
+  return { ...fixture, finishStage3, judge }
+}
+
+const STAGE3_REPORT = { status: 'OK', ac_total: null, ac_passed: null, refactor: null, security_scan: null, tests_total: null }
+
+test('교대: 1~3단계 agent가 OK로 끝나면 feat: 커밋을 확인하고 4~6단계를 새 agent에게 맡긴다', (t) => {
+  const { cli, finishStage3, judge } = handoffFixture(t)
+  const first = cli(['prompt', String(AGENT.issue)])
+  assert.equal(first.ok, true)
+  assert.equal(first.attempt, 1)
+  assert.match(first.prompt, /^시작 단계: 1단계$/m)
+  finishStage3('feat: 기능을 만든다')
+  assert.deepEqual(judge(STAGE3_REPORT), { ok: true, issue: AGENT.issue, action: 'handoff', next: 'prompt' })
+  const second = cli(['prompt', String(AGENT.issue)])
+  assert.equal(second.ok, true)
+  assert.equal(second.subagent_type, 'harness:issue-worker')
+  assert.equal(second.attempt, 1, '교대는 재시도가 아니다')
+  assert.match(second.prompt, /^시작 단계: 4단계$/m)
+  assert.doesNotMatch(second.prompt, /\[재시도\]/)
+  assert.ok(second.prompt.includes('"security_scan":null'), '앞 agent의 JSON을 붙인다')
+})
+
+test('교대: 브랜치에 feat: 커밋이 없으면 4~6단계로 넘기지 않고 SKIP한다', (t) => {
+  const { cli, finishStage3, judge } = handoffFixture(t)
+  cli(['prompt', String(AGENT.issue)])
+  finishStage3('test: 실패 테스트를 추가한다')
+  const result = judge(STAGE3_REPORT)
+  assert.equal(result.ok, false)
+  assert.equal(seen([result.reason])[0], 'handoff_without_green')
+  assert.equal(result.next, 'finish')
+})
+
+test('교대: 1~3단계 agent의 SKIP은 교대하지 않고 그 사유로 끝난다', (t) => {
+  const { cli, finishStage3, judge } = handoffFixture(t)
+  cli(['prompt', String(AGENT.issue)])
+  finishStage3('test: 실패 테스트를 추가한다')
+  const result = judge({ ...STAGE3_REPORT, status: 'SKIP', reason: 'green_failed', stopped_at: '3' })
+  assert.equal(result.ok, false)
+  assert.equal(result.reason, 'green_failed')
+})
+
+test('교대: 1~3단계 agent가 재시도를 썼어도 교대로 처음 띄우는 4~6단계 agent는 재시도가 아니다', (t) => {
+  const handoff = { stage: 4, handoffAttempts: 2, agent: { ...AGENT, ...STAGE3_REPORT } }
+  const { c } = issueCheckRun(t, { checkCautions: [], ...handoff, attempts: 2 })
+  const p = COMMANDS.prompt(c, [64])
+  assert.equal(p.ok, true)
+  assert.equal(p.attempt, 1, '앞 agent가 한 번 죽었어도 4~6단계 agent는 처음 띄우는 것이다')
+  assert.match(p.prompt, /^시작 단계: 4단계$/m)
+  const { c: dead } = issueCheckRun(t, { checkCautions: [], ...handoff, attempts: 4 })
+  assert.deepEqual(COMMANDS.prompt(dead, [64]), { ok: false, issue: 64, reason: 'agent_died_2x', next: 'finish' })
+})
+
+// 임시 저장소에서 CLI로 돈다. 재시도 경로는 작업 디렉터리를 stash하므로 이 저장소에서 COMMANDS.prompt로 돌리지 않는다
+test('교대: 1~3단계 agent가 재시도를 썼으면 4~6단계 agent가 죽어도 다시 띄우지 않고 SKIP한다', (t) => {
+  const entry = { precheck: 'precheck OK', checkCautions: [], prAttempts: 0, stage: 4, handoffAttempts: 2, attempts: 3, agent: { ...AGENT, ...STAGE3_REPORT } }
+  const { cli } = loopFixture(t, {}, entry)
+  assert.deepEqual(cli(['prompt', String(AGENT.issue)]), { ok: false, issue: AGENT.issue, reason: 'agent_died_2x', next: 'finish' })
+})
+
 test('promptBlocks: prompts.md의 다섯 블록을 끝까지 읽는다(블록 안의 ## 줄에서 끊지 않는다)', () => {
   const p = promptBlocks(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'tdd-auto-loop', 'prompts.md'), 'utf8'))
   assert.match(p.check, /기준 커밋: \{baseCommit\}/)
   assert.match(p.make, /^너는 이슈 \{N\}/)
   assert.match(p.make, /\{JSON 스키마\}$/)
   assert.match(p.make, /\{precheck 결과 한 줄[^}]*\}/)
+  assert.match(p.make, /^시작 단계: \{시작 단계\}단계$/m)
   assert.match(p.pr, /## Red 기록 에/)
   assert.match(p.pr, /"e2e": "<passed\|failed\|skipped_not_configured>"\}$/)
   assert.match(p.auto, /^\[자율 모드\]/)
