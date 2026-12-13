@@ -84,3 +84,36 @@ for (const name of ['ac-verifier', 'code-reviewer', 'issue-checker']) {
     assert.match(text, /파일은 Get-Content -Encoding UTF8 로 읽는다/, 'UTF-8 읽기 규칙 없음')
   })
 }
+
+// 샌드박스 밖 실행(require_escalated)은 명령마다 자동 검토 모델 호출이 따로 붙는다
+// (이슈 130·131: 70번·60번, 캐시 안 된 입력 토큰의 약 30~37%). 피할 수 있던 경우를 막는 지시가
+// 명령을 내는 쪽(메인 두 루프와 작업 agent)이 읽는 문서마다 있는지 본다.
+const escalators = [
+  'skills/tdd-auto-loop/codex.md',
+  'skills/tdd-loop/codex.md',
+  'agents/issue-worker.toml',
+]
+
+for (const file of escalators) {
+  test(`${file} — 피할 수 있는 샌드박스 밖 실행을 막는다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /`?\$env:TEMP`?가 아니라 작업 폴더 안/, '밖에서 쓴 파일을 TEMP에 두지 않는 지시 없음')
+    assert.match(text, /돌고 있는 테스트를 프로세스 명령/, '프로세스 명령으로 들여다보기 금지 지시 없음')
+    assert.match(text, /샌드박스 밖 명령을 한꺼번에 보내지 않는다/, '동시 검토 금지 지시 없음')
+    assert.match(text, /샌드박스 안에서 돌린다/, '안에서 돌릴 명령 목록 없음')
+  })
+}
+
+// 검증자·리뷰어가 gh issue view를 다시 부르면 새 검토 대화의 첫 검토(가장 비싼 것)가 하나씩 더 든다
+// (이슈 130: 5번, 131: 3번). 띄우는 쪽은 본문을 넣고, 받는 쪽은 본문이 있으면 다시 부르지 않는다.
+test('agents/issue-worker.toml — 검증자·리뷰어에게 이슈 본문을 넘긴다', () => {
+  const text = readFileSync(new URL('../agents/issue-worker.toml', import.meta.url), 'utf8')
+  assert.match(text, /message 에 이슈 본문 전문/, '이슈 본문 전달 지시 없음')
+})
+
+for (const name of ['ac-verifier', 'code-reviewer']) {
+  test(`agents/${name}.toml — 받은 이슈 본문이 있으면 gh issue view를 다시 부르지 않는다`, () => {
+    const text = readFileSync(new URL(`../agents/${name}.toml`, import.meta.url), 'utf8')
+    assert.match(text, /message 에 이슈 본문이 있으면 gh issue view 를 다시 부르지 않는다/, '반복 조회 금지 지시 없음')
+  })
+}
