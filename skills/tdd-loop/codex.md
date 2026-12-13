@@ -15,4 +15,6 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 
 `issue-worker`·`ac-verifier`·`code-reviewer` 에이전트가 없으면(하네스 README "Codex에서 쓰기"의 연결을 안 한 경우) 1~6단계를 이 대화에서 차례로 직접 진행한다. 4단계 AC 검증과 코드 리뷰만은 구현한 맥락과 떨어뜨려야 하므로, 에이전트가 없으면 진행하지 말고 연결부터 하자고 안내한다.
 
+**하위 에이전트를 띄우는 법.** `spawn_agent`에 `fork_turns: "none"`을 반드시 적는다. 빼면 기본값 `"all"`이 적용돼 부모 대화가 통째로 넘어간다. 그러면 매 턴 다시 읽는 토큰이 늘고, 검증자와 리뷰어가 구현 과정을 본 채로 판정한다. 하위 에이전트는 이 대화를 보지 못하므로 `message`에 조립한 프롬프트 전문을 그대로 넣는다. 요약하거나 앞 대화를 가리키지 않는다.
+
 **샌드박스 밖에서 돌릴 명령.** `gh` 전부, `git fetch`·`pull`·`push`, `docker`, Testcontainers를 쓰는 테스트, `gradlew`는 Codex 샌드박스 안에서 "토큰이 유효하지 않다"·`Access is denied`·권한 거부처럼 환경 문제로 보이는 가짜 오류를 낸다. 처음부터 샌드박스 밖 실행(`sandbox_permissions: "require_escalated"`)으로 돌리고, 그 오류를 근거로 멈추지 않는다.
