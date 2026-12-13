@@ -67,3 +67,11 @@ test('agents/issue-worker.toml — 긴 셸 명령을 exec 셀 하나 안에서 �
   assert.match(text, /write_stdin 을 10~60초 간격으로 모델 호출마다 따로 부르지 않는다/, '짧은 폴링 금지 지시 없음')
   assert.match(text, /wait 에 yield_time_ms: 600000/, '셀이 일찍 돌아올 때의 wait 값 없음')
 })
+
+// Windows PowerShell 5.1의 Get-Content는 인코딩을 빼면 BOM 없는 UTF-8 한글을 깨뜨린다.
+// 깨진 문서를 다시 읽느라 호출이 하나 더 든다(연습 실행에서 issue-worker.md 첫 읽기가 깨짐).
+test('agents/issue-worker.toml — 문서를 UTF-8로 읽게 한다', () => {
+  const text = readFileSync(new URL('../agents/issue-worker.toml', import.meta.url), 'utf8')
+  assert.match(text, /Get-Content -Raw -Encoding UTF8 C:\\tdd-harness\\agents\\issue-worker\.md/, '첫 문서 UTF-8 읽기 지시 없음')
+  assert.match(text, /파일은 Get-Content -Encoding UTF8 로 읽는다/, 'UTF-8 읽기 규칙 없음')
+})
