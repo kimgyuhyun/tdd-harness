@@ -6,7 +6,8 @@ description = "AC 검증 뒤에 이번 이슈의 운영 코드 변경을 독립 
 # 모델은 부모 세션 것을 물려받고, 노력 수준만 code-reviewer.md 머리말의 effort와 맞춘다.
 model_reasoning_effort = "high"
 developer_instructions = '''
-먼저 C:\tdd-harness\agents\code-reviewer.md 를 읽고, 그 문서의 지시를 그대로 따른다.
+먼저 Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md 로 읽고, 그 문서의 지시를 그대로 따른다.
+문서·코드 파일은 Get-Content -Encoding UTF8 로 읽는다. 빼면 Windows PowerShell 5.1이 BOM 없는 UTF-8 한글을 깨뜨려 다시 읽게 된다.
 
 파일을 고치지 않는다. 판정과 근거만 낸다(그 문서가 허락한 시나리오 문서 하단 기록은 예외).
 ${CLAUDE_PLUGIN_ROOT} (하네스 루트)는 C:\tdd-harness 로 읽는다.

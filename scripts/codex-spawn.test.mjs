@@ -75,3 +75,12 @@ test('agents/issue-worker.toml — 문서를 UTF-8로 읽게 한다', () => {
   assert.match(text, /Get-Content -Raw -Encoding UTF8 C:\\tdd-harness\\agents\\issue-worker\.md/, '첫 문서 UTF-8 읽기 지시 없음')
   assert.match(text, /파일은 Get-Content -Encoding UTF8 로 읽는다/, 'UTF-8 읽기 규칙 없음')
 })
+
+// 검증자·리뷰어·검수자도 첫 줄에서 자기 지시문을 읽으므로 같은 규칙을 둔다.
+for (const name of ['ac-verifier', 'code-reviewer', 'issue-checker']) {
+  test(`agents/${name}.toml — 문서를 UTF-8로 읽게 한다`, () => {
+    const text = readFileSync(new URL(`../agents/${name}.toml`, import.meta.url), 'utf8')
+    assert.ok(text.includes(`Get-Content -Raw -Encoding UTF8 C:\\tdd-harness\\agents\\${name}.md`), '첫 문서 UTF-8 읽기 지시 없음')
+    assert.match(text, /파일은 Get-Content -Encoding UTF8 로 읽는다/, 'UTF-8 읽기 규칙 없음')
+  })
+}
