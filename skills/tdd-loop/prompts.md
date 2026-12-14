@@ -4,6 +4,14 @@
 
 이 파일을 Read로 읽으면 아래 프롬프트의 하네스 루트 변수는 바뀌지 않은 글자 그대로다. `SKILL.md` 본문에 적힌 이 파일의 경로에서 `/skills/tdd-loop/prompts.md`를 뗀 실제 절대 경로로 바꿔 넣는다. 변수를 그대로 옮겨 쓰지 않는다.
 
+`{설정 값}`에는 0단계에서 읽은 `.claude/harness.json`의 아래 키 값을 `  키: 값` 한 줄씩 넣는다(빈 문자열은 `""`, 없는 키는 `(없음)`, 배열은 JSON 그대로). 목록은 자율 루프의 `scripts/auto-loop.mjs` `CONFIG_KEYS`와 같다.
+
+- 시작 단계 1~3: `scenariosDir` `specDoc` `prdDir` `conventions` `baseBranch` `testFile` `testFiles` `coverage` `designTokens` `migrate`
+- 시작 단계 4~6: `scenariosDir` `specDoc` `prdDir` `conventions` `baseBranch` `test` `testFile` `testFiles` `typecheck` `verify` `audit` `securityExceptions` `yellowLedger` `srcGlobs` `generatedGlobs` `designTokens`
+- 7단계 PR agent: `scenariosDir` `baseBranch` `typecheck` `verify` `e2e` `e2eConfig` `e2eReport`
+
+`{이슈 본문}`에는 0단계 `gh issue view {N}`의 출력을 그대로 넣는다. 작업 agent가 설정 파일과 이슈를 다시 읽지 않게 하려는 것이다(이슈 133: agent 여섯이 설정 파일을 각자 읽었고 `gh issue view`가 네 번 돌았다).
+
 ```
 너는 이슈 {N} "{제목}"의 아래 단계 중 시작 단계부터 맡는다. 1~3단계와 4~6단계는 서로 다른 agent가 한다. PR은 만들지 않는다.
 하네스 루트: ${CLAUDE_PLUGIN_ROOT}
@@ -28,7 +36,9 @@
   6. {하네스 루트}/skills/security-review/SKILL.md 를 수행한다. 3분류 보고는 같은 문서에 ## 보안 점검 절로 남긴다
 
 사전 점검은 메인이 이미 했다 — 다시 하지 마라.  {점검 결과 한 줄}
-먼저 .claude/harness.json 을 읽어라. CLAUDE.md는 이미 컨텍스트에 있다 — {conventions}가 CLAUDE.md면 다시 읽지 마라.
+CLAUDE.md는 이미 컨텍스트에 있다 — {conventions}가 CLAUDE.md면 다시 읽지 마라.
+설정 값 (.claude/harness.json — 단계 스킬의 중괄호 키는 이 값이다):
+{설정 값}
 구현 전에 {specDoc}의 해당 절과 {prdDir}/{도메인}.md의 확정된 ADR을 읽어라. 거기 정해진 값을 다시 정하지 마라.
 
 단계마다 커밋하라. 마지막에 한 번만 커밋하지 마라. push하지 마라.
@@ -55,4 +65,7 @@
     끝낸 단계: [1/7] … 한 줄씩 (지난번 멈춘 뒤 새로 끝낸 것만)
     브랜치: {branch} · 마지막 커밋: {짧은 SHA} {커밋 제목}
 - 6단계까지 끝나면 [완료]로 멈춘다. 끝낸 단계, 커밋 목록(git log --oneline {base}..), 남은 🟡를 돌려준다.
+
+--- 이슈 본문 ---
+{이슈 본문}
 ```

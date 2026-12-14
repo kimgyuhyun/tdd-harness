@@ -177,3 +177,28 @@ for (const name of ['ac-verifier', 'code-reviewer']) {
     assert.match(text, /message 에 이슈 본문이 있으면 gh issue view 를 다시 부르지 않는다/, '반복 조회 금지 지시 없음')
   })
 }
+
+// Codex 기본 지시는 "60초보다 긴 대기·sleep을 피하라"고 한다. 이슈 133에서 자율 루프 메인이 이 지시를 따라
+// wait_agent를 60000으로 40번 불러 메인 토큰의 80%를 썼다(이슈 132 메인은 600000을 썼다).
+// 하위 에이전트를 기다리는 쪽이 읽는 문서마다 그 지시가 wait_agent에는 적용되지 않는다고 적는다.
+for (const file of waiters) {
+  test(`${file} — 60초 대기 기본 지시가 wait_agent에는 적용되지 않는다고 적는다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /60초보다 긴 대기[^\n]*`?wait_agent`? ?에는 적용하지 않는다/, '60초 기본 지시 예외 없음')
+  })
+}
+
+test('skills/tdd-auto-loop/codex.md — 스크립트 출력의 wait_timeout_ms로 기다리게 한다', () => {
+  const text = readFileSync(new URL('../skills/tdd-auto-loop/codex.md', import.meta.url), 'utf8')
+  assert.match(text, /`wait_timeout_ms`/, '스크립트가 준 대기 시간을 쓰라는 지시 없음')
+})
+
+// 이슈 133: 자율 루프 메인이 start 전에 triage SKILL.md, 프로젝트의 컨벤션·디자인·이슈 문서를 읽고
+// git branch -a·gh issue view를 직접 돌렸다. 그 뒤 51번의 호출마다 다시 읽혔다(약 1.4만 토큰).
+for (const file of ['skills/tdd-auto-loop/SKILL.md', 'skills/tdd-loop/SKILL.md']) {
+  test(`${file} — 메인은 루프 문서만 읽고 프로젝트 문서·triage를 열지 않는다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /메인은 프로젝트 문서를 열지 않는다/, '프로젝트 문서 금지 지시 없음')
+    assert.match(text, /`harness:triage`를 부르지 않는다/, 'triage 금지 지시 없음')
+  })
+}

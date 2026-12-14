@@ -15,7 +15,7 @@ disable-model-invocation: true
   4. harness:ac-verifier {N}       AC 충족 독립 검증 (서브에이전트)         ┐ 새 작업 agent
      harness:code-reviewer {N}     코드 독립 리뷰 (서브에이전트)            │ (게이트는 메인이 전달)
   5. /harness:tdd-refactor {N}     구조 개선                 [게이트*]    │
-  6. /harness:security-review {N}  타입·보안 3분류, 전체 검증 1회 [게이트*] ┘
+  6. /harness:security-review {N}  타입·보안 3분류, 전체 검증    [게이트*] ┘
   7. /harness:create-pr            검증 → push → PR          [게이트] (새 agent)
 
   * 고칠 항목이 0개면 묻지 않는다
@@ -24,6 +24,8 @@ disable-model-invocation: true
 **사용법:** `/harness:tdd-loop 12` (GitHub 이슈 번호)
 
 번호가 없으면 물어본다.
+
+**메인이 읽는 것은 이 SKILL.md와 `prompts.md`(Codex에서는 `codex.md`까지), 0단계의 설정 파일·이슈·점검 출력뿐이다.** 확정 사양·PRD·컨벤션·디자인·이슈 목록은 단계 agent가 필요한 절만 읽는다. **메인은 프로젝트 문서를 열지 않는다.** `harness:triage`를 부르지 않는다 — 번호로 부른 이슈는 경로가 이미 정해져 있다(triage SKILL.md 첫머리). 메인이 읽은 것은 게이트를 주고받는 동안 모든 호출에 다시 읽힌다.
 
 ---
 
@@ -164,7 +166,7 @@ docker info > /dev/null 2>&1 && echo "컨테이너 런타임 OK" || echo "꺼짐
 | 3   | tdd-green              | 구현, 이슈 테스트 통과 + 커버리지    | — (5회 루프 실패 시 중단)     |
 | 4   | `harness:ac-verifier` → `harness:code-reviewer` | AC별 ✅/⚠️/❌ 판정, 🔴/🟡/⚪ 리뷰 | — (갭·🔴가 있으면 판단을 묻는다) |
 | 5   | tdd-refactor           | 구조 개선                            | 대상 목록 승인 (0개면 없음)   |
-| 6   | security-review        | 3분류 보고, 전체 검증 1회            | 🔴 수정 승인 (0개면 없음)     |
+| 6   | security-review        | 3분류 보고, 전체 검증                | 🔴 수정 승인 (0개면 없음)     |
 | 7   | create-pr (새 agent)   | PR                                   | 초안 승인 (push·PR 생성 포함) |
 
 ### 전달하는 방법
@@ -248,7 +250,7 @@ agent가 멈추는 곳은 아래뿐이다.
 
 **게이트는 그대로 사람이 승인한다.** 위 "전달하는 방법"과 같다.
 
-1. 새 agent에게 하네스 루트·이슈 번호·제목·브랜치·base를 주고, `{하네스 루트}/skills/create-pr/SKILL.md`를 읽고 수행하되 **2절의 초안 게이트에서 멈추고 초안(제목·본문·실행할 명령)을 그대로 돌려 달라**고 한다. 소스 코드 본문은 읽지 말고, 승인 전에는 push하지 말라고 적는다
+1. 새 agent에게 하네스 루트·이슈 번호·제목·브랜치·base와 `prompts.md`의 7단계 PR agent 설정 값·`--- 이슈 본문 ---`을 주고, `{하네스 루트}/skills/create-pr/SKILL.md`를 읽고 수행하되 **2절의 초안 게이트에서 멈추고 초안(제목·본문·실행할 명령)을 그대로 돌려 달라**고 한다. 소스 코드 본문은 읽지 말고, 승인 전에는 push하지 말라고 적는다
 2. 받은 초안을 **고치지 않고** 사용자에게 보여 주고 승인을 받는다 — 이것이 create-pr의 게이트다
 3. 승인이 오면 `SendMessage`로 **같은 agent**에게 "승인됐다, 3절부터 진행하라"고 보낸다. 수정 요청이면 그 요청을 그대로 보내고, 고친 초안을 다시 받아 2번으로 간다
 4. agent가 돌려준 PR URL이나 실패 내용(검증·E2E·push)을 그대로 출력한다. 실패면 아래 "실패하면" 형식으로 멈춘다

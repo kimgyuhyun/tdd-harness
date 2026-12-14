@@ -61,6 +61,35 @@ const rules = [
       'PRD 기술 결정에 없는 의존성 추가, 외부 서비스 실호출',
     ],
   },
+  {
+    id: 'triage-not-for-registered-issues',
+    canonical: 'skills/triage/SKILL.md',
+    phrases: [
+      '이미 등록된 이슈를 `tdd-loop`·`tdd-auto-loop`로 돌릴 때는 쓰지 않는다',
+    ],
+  },
+  {
+    id: 'green-runs-same-area-tests',
+    canonical: 'skills/tdd-green/SKILL.md',
+    phrases: [
+      '같은 영역(패키지·모듈)의 기존 테스트 파일',
+    ],
+  },
+  {
+    id: 'full-verify-after-last-change',
+    canonical: 'skills/security-review/SKILL.md',
+    phrases: [
+      '마지막 변경 뒤에 돈 `{verify}`',
+    ],
+  },
+  {
+    id: 'worker-uses-prompt-config-and-issue',
+    canonical: 'agents/issue-worker.md',
+    phrases: [
+      '프롬프트에 `설정 값`이 있으면',
+      '프롬프트 끝에 `--- 이슈 본문 ---`이 있으면',
+    ],
+  },
 ]
 
 const root = fileURLToPath(new URL('../', import.meta.url))
