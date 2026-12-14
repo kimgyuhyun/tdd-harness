@@ -27,6 +27,8 @@ Codex에서 이 스킬을 읽으면 `C:\tdd-harness\skills\tdd-auto-loop\codex.m
 
 **메인이 읽는 것은 이 SKILL.md뿐이다**(Codex에서는 `codex.md`까지). 이슈 본문·선행·base 브랜치·워킹트리 확인은 `start`·`next`·`precheck`와 이슈 검수 agent가 하고, 확정 사양·PRD·컨벤션·디자인·이슈 목록은 단계 agent가 필요한 절만 읽는다. **메인은 프로젝트 문서를 열지 않는다.** `start` 전에 `gh issue view`·`git branch`를 돌리지 않고, `harness:triage`를 부르지 않는다 — 이 루프가 돌리는 이슈는 `{buildOrder}`에 경로와 루프가 이미 정해져 있다(triage SKILL.md 첫머리). 메인이 읽은 것은 루프가 끝날 때까지 모든 호출에 다시 읽힌다(이슈 133: 시작 전에 읽은 triage·컨벤션·디자인·이슈 목록과 `git branch -a`·`gh issue view` 출력 약 1.4만 토큰이 뒤의 51번 호출마다 다시 읽혔다).
 
+**메인은 agent의 보고를 그대로 `judge`에 넘긴다.** 보고를 확인하려고 단계 스킬·테스트 결과 XML·시나리오 문서·코드를 열지 않는다. `start`·`precheck` 앞뒤로 triage SKILL.md를 읽지 않고, 브랜치 목록(`git branch -a`·`git branch -avv`)을 뽑지 않는다. agent를 기다리는 동안에는 아무것도 읽지 않는다(이슈 134: 승인 루프 메인이 대기 사이에 단계 스킬·테스트 결과 XML·시나리오 문서를, 사전 점검에서 triage와 `git branch -avv` 출력을 읽어 약 85만 토큰이 들었다).
+
 프로젝트 루트에서 부른다. `A="${CLAUDE_PLUGIN_ROOT}/scripts/auto-loop.mjs"`. 출력은 언제나 JSON 한 줄이다.
 
 ```

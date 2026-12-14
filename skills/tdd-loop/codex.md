@@ -21,6 +21,8 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 
 **대기와 대기 사이에는 아무것도 하지 않는다.** `git status`·`git log`를 보지 않고, 시나리오 문서·테스트 결과·프로세스·코드를 읽지 않고, 웹을 검색하지 않고, 작업 agent에게 메시지를 보내지 않는다. 작업 agent가 일하는 동안 검증자나 리뷰어를 직접 띄우지도 않는다. 이런 호출은 하나마다 이 대화 전체를 다시 읽는다(이슈 131: 대기 45번과 확인 69번이 메인 토큰의 87%였다).
 
+**게이트에서는 작업 agent의 보고를 그대로 전한다.** 보고를 확인하려고 단계 스킬의 `SKILL.md`·테스트 결과 XML·시나리오 문서·코드를 열지 않는다. 사전 점검에서는 triage `SKILL.md`를 읽지 않고, 브랜치 목록(`git branch -a`·`git branch -avv`)을 뽑지 않는다. 대기 사이에는 아무것도 읽지 않는다(이슈 134: 메인이 대기 사이에 단계 스킬·테스트 결과 XML·시나리오 문서를 읽고, 사전 점검에서 triage를 읽고 `git branch -avv`를 돌렸다. 그 출력이 뒤의 호출마다 다시 읽혀 약 85만 토큰).
+
 이 규칙은 진행 상황을 자주 알리라는 Codex 기본 지시보다 앞선다. 진행은 멈춤 지점(게이트, `[교대]`, `[완료]`, `[중단]`)에서 사용자에게 간다.
 
 | 이런 생각이 들면 | 대신 |
@@ -45,9 +47,11 @@ text({exit_code: r.exit_code, tail});
 
 `exec_command`를 셀 없이 부른 뒤 `write_stdin`을 10~60초 간격으로 모델 호출마다 따로 부르지 않는다. 호출 한 번마다 이 대화 전체를 다시 읽는다(이슈 132: 사전 점검의 `{test}`를 약 55초마다 14번 들여다봐 캐시 읽기 약 102.5만 토큰). 셀이 명령보다 먼저 돌아오면 `wait`에 `yield_time_ms: 600000`과 그 `cell_id`를 주고 한 번 기다린다.
 
-**문서는 명령 하나에 파일 하나씩 읽는다.** 긴 파일은 줄 범위로 필요한 절만 읽는다. exec 출력은 약 1만 토큰을 넘으면 가운데가 잘리고 `Warning: truncated output (original token count: N)` 머리말과 `…N tokens truncated…` 표시가 남는다. 이 표시가 보이면 잘린 부분을 다시 읽은 뒤에 그 내용으로 판단한다. 조립할 프롬프트의 원문(`prompts.md`)도 같다(이슈 132: 메인이 두 SKILL.md를 한 번에 읽어 가운데가 잘렸고, 작업 agent는 test-scenarios SKILL.md 전체를 잃었다).
+**셀을 짧게 돌려보낸 뒤 `wait`를 따로 부르지 않는다.** `{test}`·전체 `{verify}`·프런트엔드 테스트·빌드처럼 긴 명령은 첫 줄 pragma의 `yield_time_ms`를 명령이 같은 셀 안에서 끝날 만큼 크게(600000 이상) 준다. 예: `// @exec: {"yield_time_ms": 600000, "max_output_tokens": 4000}`. pragma를 빼거나 짧게 주면 셀이 먼저 돌아오고, 그 뒤 따로 부르는 `wait`마다 이 대화 전체를 다시 읽는다. 그 사이에 할 다른 일이 없으면 `wait`를 따로 부르지 않는다. Codex 기본 지시의 "60초보다 긴 대기를 피하라"는 이 pragma에는 적용하지 않는다(이슈 134: 짧게 돌아온 셀 뒤에 `wait`를 26번 따로 불러 캐시 읽기 약 297만 토큰. 약 110초 걸린 명령도 셀 하나 안에서 끝났다).
 
-**샌드박스 밖에서 돌릴 명령.** `gh` 전부, `git fetch`·`pull`·`push`·`ls-remote`, git 중 `.git`에 쓰는 명령(`add`·`commit`·`switch`·`branch`·`merge` 등), `docker`, Testcontainers를 쓰는 테스트, `gradlew`는 Codex 샌드박스 안에서 "토큰이 유효하지 않다"·`Access is denied`·권한 거부처럼 환경 문제로 보이는 가짜 오류를 낸다. 샌드박스 안에서는 `.git`이 읽기 전용이라 `git add`·`commit`이 `.git/index.lock` 권한 거부로 실패한다(이슈 132). 처음부터 샌드박스 밖 실행(`sandbox_permissions: "require_escalated"`)으로 돌리고, 그 오류를 근거로 멈추지 않는다.
+**exec 셀 하나의 출력은 약 6천 토큰 이하로 둔다.** 문서는 명령 하나에 파일 하나씩 읽는다. 큰 문서는 먼저 `rg -n '^## ' <파일>`로 절 위치를 찾고, 필요한 줄 범위만 읽는다. 셀 하나에 범위 하나씩 읽고, 이미 읽은 범위는 다시 읽지 않는다. exec 출력은 약 1만 토큰을 넘으면 가운데가 잘리고 `Warning: truncated output (original token count: N)` 머리말과 `…N tokens truncated…` 표시가 남는다. 이 표시가 보이면 잘린 부분만 다시 읽은 뒤에 그 내용으로 판단한다. 조립할 프롬프트의 원문(`prompts.md`)도 같다(이슈 132: 메인이 두 SKILL.md를 한 번에 읽어 가운데가 잘렸고, 작업 agent는 test-scenarios SKILL.md 전체를 잃었다. 이슈 134: 여러 파일을 한 셀에 읽다 잘려 다시 읽은 것이 약 140만 토큰).
+
+**샌드박스 밖에서 돌릴 명령.** `gh` 전부, `git fetch`·`pull`·`push`·`ls-remote`, git 중 `.git`에 쓰는 명령(`add`·`commit`·`switch`·`branch`·`merge` 등), `docker`, Testcontainers를 쓰는 테스트, `gradlew`는 Codex 샌드박스 안에서 "토큰이 유효하지 않다"·`Access is denied`·권한 거부처럼 환경 문제로 보이는 가짜 오류를 낸다. 샌드박스 안에서는 `.git`이 읽기 전용이라 `git add`·`commit`이 `.git/index.lock` 권한 거부로 실패한다(이슈 132). 처음부터 샌드박스 밖 실행(`sandbox_permissions: "require_escalated"`)으로 돌리고, 그 오류를 근거로 멈추지 않는다. `git add`와 `git commit`은 밖 실행 명령 하나로 묶는다. 예: PowerShell `git add <경로>; if ($?) { git commit -m "..." }`. 따로 올리면 자동 검토가 두 번 붙는다(이슈 134: add·commit을 따로 올려 약 62만 토큰).
 
 **샌드박스 밖으로 올리는 것은 위 명령뿐이다.** 밖 실행은 명령마다 자동 검토 모델 호출이 따로 붙는다(이슈 130·131: 검토 70번·60번, 캐시 안 된 입력 토큰의 약 30~37%).
 

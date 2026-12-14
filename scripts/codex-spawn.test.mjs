@@ -99,7 +99,18 @@ for (const file of readers) {
     const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
     assert.match(text, /명령 하나에 파일 하나씩 읽는다/, '한 파일씩 읽기 지시 없음')
     assert.match(text, /tokens truncated/, 'Codex가 내는 잘림 표시 없음')
-    assert.match(text, /잘린 부분을 다시 읽은 뒤에/, '잘린 부분을 다시 읽으라는 지시 없음')
+    assert.match(text, /잘린 부분만 다시 읽은 뒤에/, '잘린 부분만 다시 읽으라는 지시 없음')
+  })
+}
+
+// 이슈 134: 여러 파일을 한 셀에 읽다 잘리고 다시 읽은 것이 약 140만 토큰이었다.
+// 셀 하나의 출력을 잘림 한도보다 낮게 두고, 절 위치를 찾아 범위 하나씩 읽고, 읽은 범위는 다시 읽지 않게 한다.
+for (const file of readers) {
+  test(`${file} — 셀 출력을 약 6천 토큰 이하로 두고 절 범위 하나씩 읽게 한다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /exec 셀 하나의 출력은 약 6천 토큰 이하로 둔다/, '셀 출력 한도 지시 없음')
+    assert.ok(text.includes("rg -n '^## '"), '절 위치를 먼저 찾으라는 지시 없음')
+    assert.match(text, /셀 하나에 범위 하나씩 읽고, 이미 읽은 범위는 다시 읽지 않는다/, '범위 하나씩·다시 읽기 금지 지시 없음')
   })
 }
 
@@ -201,4 +212,47 @@ for (const file of ['skills/tdd-auto-loop/SKILL.md', 'skills/tdd-loop/SKILL.md']
     assert.match(text, /메인은 프로젝트 문서를 열지 않는다/, '프로젝트 문서 금지 지시 없음')
     assert.match(text, /`harness:triage`를 부르지 않는다/, 'triage 금지 지시 없음')
   })
+}
+
+// 이슈 134: pragma 없이(기본 10초) 또는 짧게 돌아온 셀 뒤에 wait를 26번 따로 불러 캐시 읽기 약 297만 토큰.
+// 셀 pragma의 yield_time_ms에는 상한이 없다(셀 안 exec_command는 30초, 빈 write_stdin은 300초에서 잘린다).
+for (const file of longRunners) {
+  test(`${file} — 긴 명령은 pragma를 크게 주고 wait를 따로 부르지 않게 한다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /셀을 짧게 돌려보낸 뒤 `?wait`? ?를 따로 부르지 않는다/, '따로 wait 금지 지시 없음')
+    assert.ok(text.includes('// @exec: {"yield_time_ms": 600000'), '600000 pragma 예시 없음')
+    assert.match(text, /할 다른 일이 없으면 `?wait`? ?를 따로 부르지 않는다/, '할 일이 없을 때의 wait 금지 지시 없음')
+    assert.match(text, /60초보다 긴 대기[^\n]*pragma ?에는 적용하지 않는다/, '60초 기본 지시의 pragma 예외 없음')
+  })
+}
+
+// 이슈 134: git add와 git commit을 따로 밖으로 올려 자동 검토가 두 번씩 붙었다(약 62만 토큰).
+for (const file of escalators) {
+  test(`${file} — git add와 commit을 밖 실행 명령 하나로 묶게 한다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /`?git add`? ?와 `?git commit`? ?은 밖 실행 명령 하나로 묶는다/, 'add·commit 묶기 지시 없음')
+    assert.ok(text.includes('git add <경로>; if ($?) { git commit -m "..." }'), 'PowerShell 예시 없음')
+  })
+}
+
+// 이슈 134: 메인이 대기 사이·게이트에서 단계 스킬·테스트 결과 XML·시나리오 문서를 읽고,
+// 사전 점검에서 triage를 읽고 git branch -avv를 돌렸다(약 85만 토큰).
+for (const file of ['skills/tdd-loop/SKILL.md', 'skills/tdd-auto-loop/SKILL.md', ...mains]) {
+  test(`${file} — 메인은 보고를 그대로 넘기고 확인하려고 문서를 열지 않는다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /보고를 확인하려고 단계 스킬[^\n]*테스트 결과 XML·시나리오 문서·코드를 열지 않는다/, '보고 확인용 읽기 금지 지시 없음')
+    assert.match(text, /triage `?SKILL\.md`?를 읽지 않고/, '사전 점검 triage 읽기 금지 지시 없음')
+    assert.match(text, /브랜치 목록\(`git branch -a`·`git branch -avv`\)을 뽑지 않는다/, '브랜치 목록 금지 지시 없음')
+    assert.match(text, /아무것도 읽지 않는다/, '대기 사이 읽기 금지 지시 없음')
+  })
+}
+
+// 이슈 134: 검증자·리뷰어가 프롬프트로 받은 설정 값을 두고 harness.json을 4번 다시 읽었다.
+for (const name of ['ac-verifier', 'code-reviewer', 'issue-checker']) {
+  for (const ext of ['md', 'toml']) {
+    test(`agents/${name}.${ext} — 설정 값이 주어졌으면 harness.json을 읽지 않게 한다`, () => {
+      const text = readFileSync(new URL(`../agents/${name}.${ext}`, import.meta.url), 'utf8')
+      assert.match(text, /설정 값이 프롬프트에 주어졌으면 (\.claude\/)?harness\.json ?을 읽지 않는다/, '설정 파일 재읽기 금지 지시 없음')
+    })
+  }
 }
