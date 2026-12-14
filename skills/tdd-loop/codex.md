@@ -30,11 +30,28 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 | 작업 agent를 도와야 한다, 방향을 잡아 줘야 한다 | 지시를 보내지 않는다. 막히면 작업 agent가 멈춰서 말한다 |
 | 대기 시간을 줄여야 반응이 빠르다 | 끝나면 바로 풀린다. 줄이지 않는다 |
 
-**샌드박스 밖에서 돌릴 명령.** `gh` 전부, `git fetch`·`pull`·`push`, `docker`, Testcontainers를 쓰는 테스트, `gradlew`는 Codex 샌드박스 안에서 "토큰이 유효하지 않다"·`Access is denied`·권한 거부처럼 환경 문제로 보이는 가짜 오류를 낸다. 처음부터 샌드박스 밖 실행(`sandbox_permissions: "require_escalated"`)으로 돌리고, 그 오류를 근거로 멈추지 않는다.
+**30초를 넘길 셸 명령은 exec 셀 하나 안에서 기다린다.** 사전 점검의 `{test}`처럼 오래 걸리는 명령은 exec 셀 하나 안에서 명령이 끝날 때까지 기다린다. 첫 줄 pragma의 `yield_time_ms`는 예상 시간의 두 배쯤으로 잡고, 출력은 끝부분만 모은다. 밖에서 돌릴 명령이면 `exec_command` 인자에 `sandbox_permissions`·`justification`을 더한다.
+
+```js
+// @exec: {"yield_time_ms": 900000, "max_output_tokens": 4000}
+let r = await tools.exec_command({cmd: "...", yield_time_ms: 30000, max_output_tokens: 2000});
+let tail = r.output;
+while (r.exit_code === undefined) {
+  r = await tools.write_stdin({session_id: r.session_id, chars: "", yield_time_ms: 300000, max_output_tokens: 2000});
+  tail = (tail + r.output).slice(-8000);
+}
+text({exit_code: r.exit_code, tail});
+```
+
+`exec_command`를 셀 없이 부른 뒤 `write_stdin`을 10~60초 간격으로 모델 호출마다 따로 부르지 않는다. 호출 한 번마다 이 대화 전체를 다시 읽는다(이슈 132: 사전 점검의 `{test}`를 약 55초마다 14번 들여다봐 캐시 읽기 약 102.5만 토큰). 셀이 명령보다 먼저 돌아오면 `wait`에 `yield_time_ms: 600000`과 그 `cell_id`를 주고 한 번 기다린다.
+
+**문서는 명령 하나에 파일 하나씩 읽는다.** 긴 파일은 줄 범위로 필요한 절만 읽는다. exec 출력은 약 1만 토큰을 넘으면 가운데가 잘리고 `Warning: truncated output (original token count: N)` 머리말과 `…N tokens truncated…` 표시가 남는다. 이 표시가 보이면 잘린 부분을 다시 읽은 뒤에 그 내용으로 판단한다. 조립할 프롬프트의 원문(`prompts.md`)도 같다(이슈 132: 메인이 두 SKILL.md를 한 번에 읽어 가운데가 잘렸고, 작업 agent는 test-scenarios SKILL.md 전체를 잃었다).
+
+**샌드박스 밖에서 돌릴 명령.** `gh` 전부, `git fetch`·`pull`·`push`·`ls-remote`, git 중 `.git`에 쓰는 명령(`add`·`commit`·`switch`·`branch`·`merge` 등), `docker`, Testcontainers를 쓰는 테스트, `gradlew`는 Codex 샌드박스 안에서 "토큰이 유효하지 않다"·`Access is denied`·권한 거부처럼 환경 문제로 보이는 가짜 오류를 낸다. 샌드박스 안에서는 `.git`이 읽기 전용이라 `git add`·`commit`이 `.git/index.lock` 권한 거부로 실패한다(이슈 132). 처음부터 샌드박스 밖 실행(`sandbox_permissions: "require_escalated"`)으로 돌리고, 그 오류를 근거로 멈추지 않는다.
 
 **샌드박스 밖으로 올리는 것은 위 명령뿐이다.** 밖 실행은 명령마다 자동 검토 모델 호출이 따로 붙는다(이슈 130·131: 검토 70번·60번, 캐시 안 된 입력 토큰의 약 30~37%).
 
-- 그 밖은 샌드박스 안에서 돌린다. 읽기(`Get-Content`·`rg`·`git status`·`git log`·`git diff`·`git show`), 하네스·스킬 파일, `code-fingerprint.mjs`, Docker를 쓰지 않는 프런트엔드 단위 테스트·타입 검사·린트가 여기에 든다.
+- 그 밖은 샌드박스 안에서 돌린다. 읽기(`Get-Content`·`rg`·`git status`·`git log`·`git diff`·`git show`·`git rev-parse`), 하네스·스킬 파일, `code-fingerprint.mjs`, Docker를 쓰지 않는 프런트엔드 단위 테스트·타입 검사·린트가 여기에 든다.
 - 밖에서 돌린 명령이 남기는 로그·파일은 `$env:TEMP`가 아니라 작업 폴더 안(빌드 출력 폴더 아래 등)에 쓴다. 안과 밖은 TEMP 폴더가 달라서, 밖에서 쓴 파일을 안에서 못 찾고 다시 밖으로 올리게 된다.
-- 돌고 있는 테스트를 프로세스 명령(`jps`·`jcmd`·`Get-Process`·`Stop-Process`)으로 들여다보지 않는다. 샌드박스는 다른 계정으로 돌아서 안에서는 그 프로세스가 보이지 않는다. 명령이 끝날 때까지 기다린 뒤(작업 agent의 긴 명령 규칙) 로그와 테스트 결과 파일을 읽는다.
+- 돌고 있는 테스트를 프로세스 명령(`jps`·`jcmd`·`Get-Process`·`Stop-Process`)으로 들여다보지 않는다. 샌드박스는 다른 계정으로 돌아서 안에서는 그 프로세스가 보이지 않는다. 명령이 끝날 때까지 기다린 뒤(위 긴 명령 규칙) 로그와 테스트 결과 파일을 읽는다.
 - 샌드박스 밖 명령을 한꺼번에 보내지 않는다(`Promise.allSettled` 등). 하나씩 따로 검토되고, 동시에 검토하면 검토 대화가 갈라져 더 든다.

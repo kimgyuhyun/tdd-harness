@@ -53,20 +53,80 @@ test('agents/issue-worker.toml — 대기 사이에 검증자·리뷰어를 들�
   assert.match(text, /대기 사이에 검증자·리뷰어의 상태를 확인하지 않는다/, '대기 사이 확인 금지 지시 없음')
 })
 
-// 하위 에이전트의 send_message는 호출 하나마다 그 대화 전체를 다시 읽는다.
-test('agents/issue-worker.toml — 부모에게 진행 메시지를 보내지 않게 한다', () => {
-  const text = readFileSync(new URL('../agents/issue-worker.toml', import.meta.url), 'utf8')
-  assert.match(text, /send_message 로 진행 상황을 보내지 않는다/, '진행 메시지 금지 지시 없음')
-})
+// 하위 에이전트의 send_message는 호출 하나마다 부모를 깨워 그 대화 전체를 다시 읽게 한다
+// (이슈 132: 검증자·리뷰어의 진행 메시지 4번이 작업 agent를 4번 깨웠다).
+for (const name of ['issue-worker', 'ac-verifier', 'code-reviewer']) {
+  test(`agents/${name}.toml — 부모에게 진행 메시지를 보내지 않게 한다`, () => {
+    const text = readFileSync(new URL(`../agents/${name}.toml`, import.meta.url), 'utf8')
+    assert.match(text, /send_message 로 진행 상황을 보내지 않는다/, '진행 메시지 금지 지시 없음')
+  })
+}
 
 // 오래 걸리는 셸 명령을 모델 호출마다 write_stdin으로 들여다보면 호출마다 대화 전체를 다시 읽는다
-// (이슈 130·131: 작업 agent 토큰의 약 10%). exec 셀 하나 안에서 끝날 때까지 기다리게 한다.
-test('agents/issue-worker.toml — 긴 셸 명령을 exec 셀 하나 안에서 기다리게 한다', () => {
-  const text = readFileSync(new URL('../agents/issue-worker.toml', import.meta.url), 'utf8')
-  assert.match(text, /exec 셀 하나 안에서 명령이 끝날 때까지 기다린다/, '셀 하나 안 대기 지시 없음')
-  assert.match(text, /write_stdin 을 10~60초 간격으로 모델 호출마다 따로 부르지 않는다/, '짧은 폴링 금지 지시 없음')
-  assert.match(text, /wait 에 yield_time_ms: 600000/, '셀이 일찍 돌아올 때의 wait 값 없음')
+// (이슈 130·131: 작업 agent 토큰의 약 10%, 이슈 132: 메인의 사전 점검 14번, AC 검증자 7번).
+// 긴 명령을 돌리는 쪽이 읽는 문서마다 exec 셀 하나 안에서 끝날 때까지 기다리게 한다.
+const longRunners = [
+  'skills/tdd-auto-loop/codex.md',
+  'skills/tdd-loop/codex.md',
+  'agents/issue-worker.toml',
+  'agents/ac-verifier.toml',
+  'agents/code-reviewer.toml',
+]
+
+for (const file of longRunners) {
+  test(`${file} — 긴 셸 명령을 exec 셀 하나 안에서 기다리게 한다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /exec 셀 하나 안에서 명령이 끝날 때까지 기다린다/, '셀 하나 안 대기 지시 없음')
+    assert.match(text, /write_stdin`? ?을 10~60초 간격으로 모델 호출마다 따로 부르지 않는다/, '짧은 폴링 금지 지시 없음')
+    assert.match(text, /`?wait`? ?에 `?yield_time_ms: 600000/, '셀이 일찍 돌아올 때의 wait 값 없음')
+  })
+}
+
+// exec 출력은 약 1만 토큰을 넘으면 가운데가 잘린다. 여러 파일을 한 명령으로 읽다가 이슈 132에서
+// 1단계는 test-scenarios SKILL.md 전체를, PR agent는 시나리오 문서의 ## AC 검증·## 코드 리뷰 절을 잃었다.
+// 문서를 읽는 Codex 쪽(메인 두 루프와 에이전트 넷)이 읽는 문서마다 한 파일씩 읽고 잘리면 다시 읽게 한다.
+const readers = [
+  'skills/tdd-auto-loop/codex.md',
+  'skills/tdd-loop/codex.md',
+  'agents/issue-worker.toml',
+  'agents/ac-verifier.toml',
+  'agents/code-reviewer.toml',
+  'agents/issue-checker.toml',
+]
+
+for (const file of readers) {
+  test(`${file} — 문서를 한 파일씩 읽고 잘린 출력은 다시 읽게 한다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /명령 하나에 파일 하나씩 읽는다/, '한 파일씩 읽기 지시 없음')
+    assert.match(text, /tokens truncated/, 'Codex가 내는 잘림 표시 없음')
+    assert.match(text, /잘린 부분을 다시 읽은 뒤에/, '잘린 부분을 다시 읽으라는 지시 없음')
+  })
+}
+
+// 작업 agent는 메인이 프롬프트를 조립하려고 읽는 루프 문서를 읽을 필요가 없고(4단계 지시도 프롬프트에 있다),
+// 단계 스킬은 그 단계에서 읽으면 된다(이슈 132: 1단계에 tdd-green, 4단계 첫머리에 tdd-refactor·security-review).
+// Claude Code와 Codex가 같이 읽는 issue-worker.md 한 곳에만 둔다.
+test('agents/issue-worker.md — 루프 문서와 다음 단계 스킬을 미리 읽지 않게 한다', () => {
+  const md = readFileSync(new URL('../agents/issue-worker.md', import.meta.url), 'utf8')
+  const toml = readFileSync(new URL('../agents/issue-worker.toml', import.meta.url), 'utf8')
+  const loopDocs = /루프 스킬\(`tdd-loop`·`tdd-auto-loop`\)의 `SKILL\.md`·`codex\.md`·`prompts\.md`는 읽지 않는다/
+  const stageSkill = /단계 스킬의 `SKILL\.md`는 그 단계를 시작할 때 읽는다/
+  assert.match(md, loopDocs, '루프 문서 읽기 금지 지시 없음')
+  assert.match(md, stageSkill, '단계 스킬을 그 단계에서 읽으라는 지시 없음')
+  assert.doesNotMatch(toml, /codex\.md.*읽지 않는다|그 단계를 시작할 때 읽는다/, 'issue-worker.toml에 같은 규칙이 중복됨')
 })
+
+// Codex 샌드박스 안에서는 .git이 읽기 전용이다. 이슈 132에서 4~6단계 agent가 git add를 안에서 돌려
+// .git/index.lock 권한 거부로 실패했고, 메인이 커밋을 대신했다. 명령을 내는 쪽이 읽는 문서마다
+// .git에 쓰는 git 명령을 밖으로 올리게 한다.
+for (const file of ['skills/tdd-auto-loop/codex.md', 'skills/tdd-loop/codex.md', 'agents/issue-worker.toml']) {
+  test(`${file} — .git에 쓰는 git 명령은 샌드박스 밖에서 돌리게 한다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /git 중 `?\.git`? ?에 쓰는 명령\(`?add`?·`?commit`?·`?switch`?·`?branch`?·`?merge`? 등\)/, '.git 쓰기 명령 지시 없음')
+    assert.match(text, /index\.lock/, '안에서 보이는 오류 없음')
+    assert.match(text, /rev-parse/, '안에서 돌릴 읽기 git 목록에 rev-parse 없음')
+  })
+}
 
 // Windows PowerShell 5.1의 Get-Content는 인코딩을 빼면 BOM 없는 UTF-8 한글을 깨뜨린다.
 // 깨진 문서를 다시 읽느라 호출이 하나 더 든다(연습 실행에서 issue-worker.md 첫 읽기가 깨짐).
