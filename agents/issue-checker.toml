@@ -5,5 +5,6 @@ model_reasoning_effort = "medium"
 developer_instructions = '''
 먼저 Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\issue-checker.md 로 읽고 따른다.
 문서·코드 파일은 Get-Content -Encoding UTF8 로 읽는다. 빼면 Windows PowerShell 5.1이 BOM 없는 UTF-8 한글을 깨뜨려 다시 읽게 된다.
-문서는 명령 하나에 파일 하나씩 읽는다(긴 파일은 줄 범위로 필요한 절만). exec 출력은 약 1만 토큰을 넘으면 가운데가 잘리고 "Warning: truncated output (original token count: N)" 머리말과 "…N tokens truncated…" 표시가 남는다. 이 표시가 보이면 잘린 부분을 다시 읽은 뒤에 그 내용으로 판단한다(이슈 132: 여러 파일을 한 번에 읽은 에이전트마다 가운데가 잘렸다).
+exec 셀 하나의 출력은 약 6천 토큰 이하로 둔다. 문서는 명령 하나에 파일 하나씩 읽는다. 큰 문서는 먼저 rg -n '^## ' <파일> 로 절 위치를 찾고, 필요한 줄 범위만 읽는다. 셀 하나에 범위 하나씩 읽고, 이미 읽은 범위는 다시 읽지 않는다. exec 출력은 약 1만 토큰을 넘으면 가운데가 잘리고 "Warning: truncated output (original token count: N)" 머리말과 "…N tokens truncated…" 표시가 남는다. 이 표시가 보이면 잘린 부분만 다시 읽은 뒤에 그 내용으로 판단한다(이슈 132: 여러 파일을 한 번에 읽은 에이전트마다 가운데가 잘렸다. 이슈 134: 여러 파일을 한 셀에 읽다 잘려 다시 읽은 것이 약 140만 토큰).
+설정 값이 프롬프트에 주어졌으면 .claude/harness.json 을 읽지 않는다. 거기 없는 키가 필요할 때만 한 번 읽는다.
 '''

@@ -22,6 +22,8 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 
 **대기와 대기 사이에는 아무것도 하지 않는다.** `git status`·`git log`를 보지 않고, 시나리오 문서·테스트 결과·프로세스·코드를 읽지 않고, 웹을 검색하지 않고, 작업 agent에게 메시지를 보내지 않는다. 작업 agent가 일하는 동안 검증자나 리뷰어를 직접 띄우지도 않는다. 이런 호출은 하나마다 이 대화 전체를 다시 읽는다(이슈 131: 대기 45번과 확인 69번이 메인 토큰의 87%였다).
 
+**agent가 돌려준 JSON은 그대로 `judge`에 넘긴다.** 그 보고를 확인하려고 단계 스킬의 `SKILL.md`·테스트 결과 XML·시나리오 문서·코드를 열지 않는다. `start`·`precheck` 앞뒤로 triage `SKILL.md`를 읽지 않고, 브랜치 목록(`git branch -a`·`git branch -avv`)을 뽑지 않는다. 대기 사이에는 아무것도 읽지 않는다(이슈 134: 승인 루프 메인이 대기 사이에 단계 스킬·테스트 결과 XML·시나리오 문서를 읽고, 사전 점검에서 triage를 읽고 `git branch -avv`를 돌렸다. 그 출력이 뒤의 호출마다 다시 읽혀 약 85만 토큰).
+
 이 규칙은 진행 상황을 자주 알리라는 Codex 기본 지시보다 앞선다. 진행은 agent가 끝난 뒤 `finish`가 돌려주는 한 줄로 사용자에게 간다.
 
 | 이런 생각이 들면 | 대신 |
@@ -46,7 +48,9 @@ text({exit_code: r.exit_code, tail});
 
 `exec_command`를 셀 없이 부른 뒤 `write_stdin`을 10~60초 간격으로 모델 호출마다 따로 부르지 않는다. 호출 한 번마다 이 대화 전체를 다시 읽는다. 셀이 명령보다 먼저 돌아오면 `wait`에 `yield_time_ms: 600000`과 그 `cell_id`를 주고 한 번 기다린다.
 
-**문서는 명령 하나에 파일 하나씩 읽는다.** 긴 파일은 줄 범위로 필요한 절만 읽는다. exec 출력은 약 1만 토큰을 넘으면 가운데가 잘리고 `Warning: truncated output (original token count: N)` 머리말과 `…N tokens truncated…` 표시가 남는다. 이 표시가 보이면 잘린 부분을 다시 읽은 뒤에 그 내용으로 판단한다. 스크립트가 돌려준 `prompt`도 같다. 잘린 프롬프트를 그대로 넘기지 않는다(이슈 132: 승인 루프의 메인이 두 SKILL.md를 한 번에 읽어 가운데가 잘렸고, 작업 agent는 test-scenarios SKILL.md 전체를 잃었다).
+**셀을 짧게 돌려보낸 뒤 `wait`를 따로 부르지 않는다.** `{test}`·전체 `{verify}`·프런트엔드 테스트·빌드처럼 긴 명령은 첫 줄 pragma의 `yield_time_ms`를 명령이 같은 셀 안에서 끝날 만큼 크게(600000 이상) 준다. 예: `// @exec: {"yield_time_ms": 600000, "max_output_tokens": 4000}`. pragma를 빼거나 짧게 주면 셀이 먼저 돌아오고, 그 뒤 따로 부르는 `wait`마다 이 대화 전체를 다시 읽는다. 그 사이에 할 다른 일이 없으면 `wait`를 따로 부르지 않는다. Codex 기본 지시의 "60초보다 긴 대기를 피하라"는 이 pragma에는 적용하지 않는다(이슈 134: 짧게 돌아온 셀 뒤에 `wait`를 26번 따로 불러 캐시 읽기 약 297만 토큰. 약 110초 걸린 명령도 셀 하나 안에서 끝났다).
+
+**exec 셀 하나의 출력은 약 6천 토큰 이하로 둔다.** 문서는 명령 하나에 파일 하나씩 읽는다. 큰 문서는 먼저 `rg -n '^## ' <파일>`로 절 위치를 찾고, 필요한 줄 범위만 읽는다. 셀 하나에 범위 하나씩 읽고, 이미 읽은 범위는 다시 읽지 않는다. exec 출력은 약 1만 토큰을 넘으면 가운데가 잘리고 `Warning: truncated output (original token count: N)` 머리말과 `…N tokens truncated…` 표시가 남는다. 이 표시가 보이면 잘린 부분만 다시 읽은 뒤에 그 내용으로 판단한다. 스크립트가 돌려준 `prompt`도 같다. 잘린 프롬프트를 그대로 넘기지 않는다(이슈 132: 승인 루프의 메인이 두 SKILL.md를 한 번에 읽어 가운데가 잘렸고, 작업 agent는 test-scenarios SKILL.md 전체를 잃었다. 이슈 134: 여러 파일을 한 셀에 읽다 잘려 다시 읽은 것이 약 140만 토큰).
 
 **샌드박스 밖에서 돌릴 명령.** Codex 샌드박스 안에서는 아래 명령이 환경 문제처럼 보이는 오류로 실패한다. 처음부터 샌드박스 밖 실행(`sandbox_permissions: "require_escalated"`, 짧은 `justification`)으로 돌린다. 권한 모드는 "나 대신 승인"(자동 검토)을 전제로 한다.
 
@@ -58,6 +62,8 @@ text({exit_code: r.exit_code, tail});
 | git 중 `.git`에 쓰는 명령(`add`·`commit`·`switch`·`branch`·`merge` 등) | `.git/index.lock` 권한 거부 — 샌드박스 안에서 `.git`은 읽기 전용이다 |
 | `docker`·`docker compose`, Testcontainers를 쓰는 테스트(`{test}`·`{testFiles}`·`{testFile}`·`{verify}`) | Docker 엔진 파이프 `Access is denied` |
 | 로컬 캐시를 쓰는 빌드 도구 | 빌드 도구의 캐시 잠금 파일 권한 거부 |
+
+`git add`와 `git commit`은 밖 실행 명령 하나로 묶는다. 예: PowerShell `git add <경로>; if ($?) { git commit -m "..." }`. 따로 올리면 자동 검토가 두 번 붙는다(이슈 134: add·commit을 따로 올려 약 62만 토큰).
 
 이 오류를 샌드박스 안에서 보고 `gh_unauthenticated`·`docker_off` 같은 사유로 SKIP하지 않는다. 샌드박스 밖으로 다시 돌린 뒤에도 실패하면 그때가 진짜 사유다. 자동 검토가 요청을 거부하면 그 거부 사유를 적고 SKIP한다. 전체 접근으로 바꾸거나 Codex를 다른 설정으로 다시 띄우는 요청은 하지 않는다(자동 검토가 거부한다).
 

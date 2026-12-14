@@ -27,6 +27,8 @@ disable-model-invocation: true
 
 **메인이 읽는 것은 이 SKILL.md와 `prompts.md`(Codex에서는 `codex.md`까지), 0단계의 설정 파일·이슈·점검 출력뿐이다.** 확정 사양·PRD·컨벤션·디자인·이슈 목록은 단계 agent가 필요한 절만 읽는다. **메인은 프로젝트 문서를 열지 않는다.** `harness:triage`를 부르지 않는다 — 번호로 부른 이슈는 경로가 이미 정해져 있다(triage SKILL.md 첫머리). 메인이 읽은 것은 게이트를 주고받는 동안 모든 호출에 다시 읽힌다.
 
+**게이트에서 메인은 agent의 보고를 그대로 전한다.** 보고를 확인하려고 단계 스킬·테스트 결과 XML·시나리오 문서·코드를 열지 않는다. 0단계 사전 점검에서도 triage SKILL.md를 읽지 않고, 브랜치 목록(`git branch -a`·`git branch -avv`)을 뽑지 않는다. 대상 브랜치가 있는지는 그 이름 하나로 본다(`git rev-parse --verify --quiet {브랜치}`). agent를 기다리는 동안에는 아무것도 읽지 않는다(이슈 134: 메인이 대기 사이에 단계 스킬·테스트 결과 XML·시나리오 문서를, 사전 점검에서 triage와 `git branch -avv` 출력을 읽어 약 85만 토큰이 들었다).
+
 ---
 
 ## Codex에서 돌릴 때

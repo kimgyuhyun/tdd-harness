@@ -22,6 +22,8 @@ tools: Read, Grep, Glob, Bash
 
 ### 0. 설정을 읽는다
 
+설정 값이 프롬프트에 주어졌으면 harness.json을 읽지 않는다. 그것이 이 파일의 값이다. 거기 없는 키가 필요할 때만 한 번 읽는다.
+
 ```bash
 cat .claude/harness.json
 ```
