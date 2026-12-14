@@ -53,7 +53,7 @@ Agent 도구의 `subagent_type`은 **범위 이름 `harness:issue-worker`**다. 
      - harness:ac-verifier를 새로 띄울 때 첫 검증에서 ⚠️·❌였던 AC 번호만 재검증 대상으로 준다.
        "바로 통과"로 적힌 테스트는 단언이 실제로 AC를 검사하는지 특히 보라고 프롬프트에 적는다.
        재검증 원문은 검증자가 ## AC 검증 (재검증 {오늘 날짜}) 절에 직접 붙인다.
-     - {하네스 루트}/skills/tdd-auto-loop/report.md의 ac_* 집계 규칙에 따라 JSON을 채운다. 메운 시나리오 줄은 gap_filled에 담는다.
+     - {하네스 루트}/skills/tdd-auto-loop/report.md의 「## 반환 JSON」 절만 읽고(파일 전체가 아니다) 그 ac_* 집계 규칙에 따라 JSON을 채운다. 메운 시나리오 줄은 gap_filled에 담는다.
      - 범위 밖으로 인정하기, AC 고치기, 승인된 시그니처 바꾸기는 하지 마라. 그건 사람의 결정이다.
   4-2. Agent 도구로 subagent_type "harness:code-reviewer" 를 띄워 코드를 독립 리뷰받는다. 이슈 번호·base·브랜치를 준다.
      리뷰어에게 이슈 본문의 ## 건드리는 것·## 자율 루프를 멈추는 조건으로 범위 대조(code-reviewer 2-1)를 하라고 적는다.
@@ -77,14 +77,15 @@ Agent 도구의 `subagent_type`은 **범위 이름 `harness:issue-worker`**다. 
      - 1개 이상이면 {하네스 루트}/skills/tdd-refactor/SKILL.md를 수행한다. 반환 JSON의 refactor는 done이다.
   6. 이번 이슈의 코드 변경을 커밋한 상태에서 `node "{하네스 루트}/scripts/auto-loop.mjs" security-scope {N}`을 먼저 부른다.
      - scan이 true면 {하네스 루트}/skills/security-review/SKILL.md를 전부 수행한다. 반환 JSON의 security_scan은 done이다.
-     - scan이 false면 그 스킬의 8단계(전체 검증 1회 + 코드 지문)만 읽고 수행한다. 반환 JSON의 security_scan은 skipped_out_of_scope다.
+     - scan이 false면 그 스킬의 8단계(전체 검증 + 코드 지문)만 읽고 수행한다. 반환 JSON의 security_scan은 skipped_out_of_scope다.
        시나리오 문서의 ## 보안 점검 절에 "스캔 생략 — security-scope: 해당 파일 없음"을 적고, 전체 검증 결과와 코드 지문을 8단계 규칙에 따라 남긴다.
      전체 검증은 두 경로 모두 수행한다. 코드 지문은 create-pr이 같은 코드의 전체 검증을 반복할지 판단하는 기준이다.
 
 precheck는 메인이 이미 했다 — 다시 하지 마라.
   {precheck 결과 한 줄: AC 체크박스 있음 · 워킹트리 깨끗 · 브랜치 없음 · 도커 켜짐 · gh 인증}
 
-먼저 .claude/harness.json 을 읽어라. 아래 중괄호 값은 전부 거기서 온다.
+설정 값 (.claude/harness.json — 단계 스킬의 중괄호 키는 이 값이다):
+{설정 값}
 CLAUDE.md는 이미 컨텍스트에 있다 — {conventions}가 CLAUDE.md면 다시 읽지 마라. 구현 전에 아래를 반드시 읽어라.
   {specDoc} 의 해당 절
   {prdDir}/{도메인}.md 의 확정된 ADR
@@ -116,7 +117,7 @@ commitlint 주의 — 제목을 대문자로 시작하면 거부된다 (subject-
 {JSON 스키마}
 ```
 
-`auto-loop.mjs`가 `{하네스 루트}`와 플러그인 경로 변수에 **실제 절대 경로**를, `{N}`·`{제목}`·`{branch}`·`{base}`·`{도메인}`·precheck 한 줄에 이번 이슈의 값을, 그 밖의 `{키}`에 `.claude/harness.json`의 문자열 값을 채운다.
+`auto-loop.mjs`가 `{하네스 루트}`와 플러그인 경로 변수에 **실제 절대 경로**를, `{N}`·`{제목}`·`{branch}`·`{base}`·`{도메인}`·precheck 한 줄에 이번 이슈의 값을, 그 밖의 `{키}`에 `.claude/harness.json`의 문자열 값을 채운다. `{설정 값}`에는 단계 범위(1~3·4~6·PR)마다 그 단계 스킬이 쓰는 키의 값을 한 줄씩 넣고(목록은 `auto-loop.mjs`의 `CONFIG_KEYS`), 프롬프트 맨 끝에 precheck가 받은 이슈 본문을 `--- 이슈 본문 ---` 아래에 붙인다(PR agent 프롬프트도 같다). 작업 agent가 설정 파일과 `gh issue view`를 다시 부르지 않게 하려는 것이다(이슈 133: agent 여섯이 설정 파일을 각자 읽었고 `gh issue view`가 네 번 돌았다).
 
 ## 재시도 덧붙임
 
@@ -139,6 +140,8 @@ PR 앞 판정(`auto-loop.mjs judge N --json`)이 통과했을 때만 띄운다. 
   {하네스 루트}/skills/create-pr/SKILL.md 를 읽고 수행한다
 
 PR의 base는 {base}다. 본문에 closes #{N}을 넣는다.
+설정 값 (.claude/harness.json — create-pr의 중괄호 키는 이 값이다):
+{설정 값}
 PR에 필요한 것은 저장소에 다 있다 — git log {base}..{branch} 의 단계 커밋,
 {scenariosDir}/issue-{N}.md 의 시나리오·## AC 검증·## 코드 리뷰·## 보안 점검 절. 소스 코드 본문은 읽지 마라.
 시나리오 문서에 ### 검증 후 추가 (자동 메우기) 가 있으면, PR 본문 "리뷰어가 봐줬으면 하는 것"에

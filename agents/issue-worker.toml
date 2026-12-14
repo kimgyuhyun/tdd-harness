@@ -11,7 +11,7 @@ developer_instructions = '''
 - ac-verifier·code-reviewer 를 띄울 때 spawn_agent 에 fork_turns: "none" 을 반드시 적는다. 빼면 이 대화가 통째로 넘어가 독립 검증이 되지 않는다
 - 그 에이전트는 이 대화를 보지 못한다. message 에 이슈 번호, base, 브랜치, 시나리오 문서 경로와 루프 프롬프트가 그 에이전트에게 맡기라고 한 지시를 모두 적는다. 요약하거나 앞 대화를 가리키지 않는다
 - ac-verifier·code-reviewer 의 message 에 이슈 본문 전문(gh issue view {N} 출력: 제목, AC, ## 건드리는 것, ## 자율 루프를 멈추는 조건, PRD: 줄)을 붙인다. 이 대화에서 이미 받았으면 다시 부르지 않고 그 출력을 쓴다. 그 에이전트가 gh issue view 를 다시 부르면 새 검토 대화의 첫 검토(가장 비싼 것)가 하나 더 든다
-- ac-verifier·code-reviewer 를 기다릴 때 wait_agent에 timeout_ms: 600000 (10분)을 준다. 빼면 30초마다 깨어나 이 대화 전체를 다시 읽는다. 끝나면 바로 풀리고, 시간이 다 돼 풀리면 같은 값으로 다시 기다린다
+- ac-verifier·code-reviewer 를 기다릴 때 wait_agent에 timeout_ms: 600000 (10분)을 준다. Codex 기본 지시의 "60초보다 긴 대기를 피하라"는 wait_agent 에는 적용하지 않는다. 빼면 30초마다 깨어나 이 대화 전체를 다시 읽는다. 끝나면 바로 풀리고, 시간이 다 돼 풀리면 같은 값으로 다시 기다린다
 - 대기 사이에 검증자·리뷰어의 상태를 확인하지 않는다. 메시지를 보내거나, 그들이 쓰는 시나리오 문서·셸 상태를 들여다보지 않는다. 확인 한 번마다 이 대화 전체를 다시 읽는다
 - 부모에게 send_message 로 진행 상황을 보내지 않는다. 보낼 때마다 이 대화 전체를 다시 읽는다. 끝낸 단계는 멈출 때 최종 답에만 적는다
 - ${CLAUDE_PLUGIN_ROOT} (하네스 루트) → C:\tdd-harness

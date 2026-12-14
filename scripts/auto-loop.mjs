@@ -49,6 +49,32 @@ const SECURITY_LOG_CALL = /\b(?:(?:log|logger)(?:\s*\.\s*[\w$]+)?|console\s*\.\s
 // 사용자가 자는 동안 밤새 돌았다. agent 안쪽 한도(green_failed)는 메인이 몇 번 다시 띄우는지를 막지 못한다.
 export const TIME_BUDGET_MS = 90 * 60 * 1000
 
+// agent를 띄우거나 다시 부르게 하는 출력에 같이 내는 대기 시간. Codex 메인은 wait_agent의 timeout_ms로 쓴다
+// (Claude Code의 Agent 도구는 끝날 때까지 기다리므로 쓰지 않는다). 이슈 133에서 메인이 "60초보다 긴 대기를 피하라"는
+// Codex 기본 지시를 따라 60000으로 40번 기다렸다. 출력에 값이 있으면 메인이 따로 정하지 않는다
+export const WAIT_TIMEOUT_MS = 600000
+
+// 프롬프트에 옮겨 줄 설정 키. 단계 스킬이 {키}로 쓰는 것만 둔다 — 작업 agent가 .claude/harness.json을 다시 읽지 않게 한다
+// (이슈 133: agent 여섯이 각자 읽었다). blockedCommands는 훅이 쓰므로 넣지 않는다.
+// 승인 루프의 skills/tdd-loop/prompts.md에 같은 목록이 있다(auto-loop.test.mjs가 둘을 대조한다)
+export const CONFIG_KEYS = {
+  '1~3': ['scenariosDir', 'specDoc', 'prdDir', 'conventions', 'baseBranch', 'testFile', 'testFiles', 'coverage', 'designTokens', 'migrate'],
+  '4~6': ['scenariosDir', 'specDoc', 'prdDir', 'conventions', 'baseBranch', 'test', 'testFile', 'testFiles', 'typecheck', 'verify', 'audit',
+    'securityExceptions', 'yellowLedger', 'srcGlobs', 'generatedGlobs', 'designTokens'],
+  pr: ['scenariosDir', 'baseBranch', 'typecheck', 'verify', 'e2e', 'e2eConfig', 'e2eReport'],
+}
+
+// 빈 값도 적는다. 스킬마다 "비어 있으면 건너뛴다" 규칙이 있어서 없는 것과 빈 것을 구분해야 한다
+export function configBlock(cfg, keys) {
+  const show = (v) => (v == null ? '(없음)' : typeof v === 'string' ? v || '""' : JSON.stringify(v))
+  return keys.map((k) => `  ${k}: ${show(cfg[k])}`).join('\n')
+}
+
+// precheck가 받은 이슈 본문. 작업 agent가 gh issue view를 다시 부르지 않게 프롬프트 끝에 붙인다
+function withIssueBody(prompt, body) {
+  return body ? `${prompt}\n\n--- 이슈 본문 ---\n${body}` : prompt
+}
+
 // ---------- report.md 읽기 ----------
 
 function section(md, heading) {
@@ -560,8 +586,9 @@ function cmdPrecheck(c, [n]) {
   const prompt = fillPrompt(promptParts().check, vars) + '\n\n--- 이슈 본문 ---\n' + body
   e.precheck = PRECHECK_LINE
   e.checkRequested = true
+  e.issueBody = body
   saveState(c, s)
-  return { ok: true, issue: e.issue, line: PRECHECK_LINE, subagent_type: 'harness:issue-checker', prompt, next: 'judge --check' }
+  return { ok: true, issue: e.issue, line: PRECHECK_LINE, subagent_type: 'harness:issue-checker', prompt, wait_timeout_ms: WAIT_TIMEOUT_MS, next: 'judge --check' }
 }
 
 function stashLeftovers(n) {
@@ -600,7 +627,8 @@ function cmdPrompt(c, [n]) {
   if (tries === 1) {
     // 재시도 agent는 stash를 되살리지 않고 마지막 단계 커밋부터 다시 한다 — 반쯤 쓴 변경은 믿을 수 없다
     stashed = stashLeftovers(e.issue)
-    const { reason } = precheck(c, e, true)
+    const { reason, body } = precheck(c, e, true)
+    if (body) e.issueBody = body
     if (reason) {
       verdict(c, e, 'SKIP', reason)
       saveState(c, s)
@@ -613,16 +641,17 @@ function cmdPrompt(c, [n]) {
   vars[p.make.match(/\{precheck 결과 한 줄[^}]*\}/)?.[0] ?? '{precheck 결과 한 줄}'] = e.precheck
   let prompt = fillPrompt(p.make, vars)
   if (tries === 1) prompt += '\n\n' + fillPrompt(p.retry, vars)
-  prompt = prompt.split('{JSON 스키마}').join(c.schema)
+  prompt = prompt.split('{JSON 스키마}').join(c.schema).split('{설정 값}').join(configBlock(c.cfg, CONFIG_KEYS[stage === 4 ? '4~6' : '1~3']))
   // 1~3단계의 값(시나리오·테스트 수, Red 기록)은 앞 agent만 안다. 4~6단계 agent가 JSON을 채울 때 옮겨 쓴다
   if (stage === 4) prompt += '\n\n앞 agent(1~3단계)가 낸 JSON:\n' + JSON.stringify(e.agent)
   if (e.checkCautions.length) {
     prompt += '\n\n개발 전 이슈 검수에서 남긴 주의할 점 (이슈 범위와 AC 안에서 반영한다):\n'
       + e.checkCautions.map((caution) => `- ${caution}`).join('\n')
   }
+  prompt = withIssueBody(prompt, e.issueBody)
   e.attempts++
   saveState(c, s)
-  return { ok: true, issue: e.issue, subagent_type: 'harness:issue-worker', stage: stage === 4 ? '4~6' : '1~3', attempt: tries + 1, stashed, prompt, next: 'judge' }
+  return { ok: true, issue: e.issue, subagent_type: 'harness:issue-worker', stage: stage === 4 ? '4~6' : '1~3', attempt: tries + 1, stashed, prompt, wait_timeout_ms: WAIT_TIMEOUT_MS, next: 'judge' }
 }
 
 function securityScope(c, e, tip) {
@@ -733,7 +762,7 @@ function cmdJudge(c, [n], opts) {
   const diff = schemaDiff(json, c.schema)
   if (diff.missing.length || diff.extra.length) {
     // 작업을 다시 시키지 않는다. 같은 agent에게 JSON만 다시 요청하고, 1회 후에도 어긋나면 SKIP
-    if (e.schemaRetries++ === 0) return saveState(c, s), { ok: false, issue: e.issue, action: 'resend', ...diff, next: 'judge' }
+    if (e.schemaRetries++ === 0) return saveState(c, s), { ok: false, issue: e.issue, action: 'resend', ...diff, wait_timeout_ms: WAIT_TIMEOUT_MS, next: 'judge' }
     verdict(c, e, 'SKIP', 'schema_violation', { note: `빠진 키 ${diff.missing.join(',') || '없음'} · 더한 키 ${diff.extra.join(',') || '없음'}` })
     saveState(c, s)
     return { ok: false, issue: e.issue, reason: 'schema_violation', next: 'finish' }
@@ -788,15 +817,16 @@ function cmdPrPrompt(c, [n]) {
   const p = promptParts()
   const vars = baseVars(c, { ...e, branch: e.agent.branch })
   vars['{자율 모드 블록}'] = fillPrompt(p.auto, vars)
-  let prompt = fillPrompt(p.pr, vars)
+  let prompt = fillPrompt(p.pr, vars).split('{설정 값}').join(configBlock(c.cfg, CONFIG_KEYS.pr))
   // PR agent만 다시 띄운다. 1~6단계는 이미 커밋돼 있다. PR이 이미 있으면 새로 만들지 않는다
   if (e.prAttempts === 1) {
     const url = run('gh', ['pr', 'view', e.agent.branch, '--json', 'url', '-q', '.url']).out.trim()
     prompt += `\n\n[재시도] PR agent가 한 번 죽었다. ${url ? `PR이 이미 있다(${url}). 새로 만들지 말고 이 URL을 쓴다.` : `gh pr view ${e.agent.branch}로 PR이 있는지 먼저 보고, 있으면 새로 만들지 말고 그 URL을 쓴다.`}`
   }
+  prompt = withIssueBody(prompt, e.issueBody)
   e.prAttempts++
   saveState(c, s)
-  return { ok: true, issue: e.issue, subagent_type: 'harness:issue-worker', attempt: e.prAttempts, prompt, next: 'judge --pr' }
+  return { ok: true, issue: e.issue, subagent_type: 'harness:issue-worker', attempt: e.prAttempts, prompt, wait_timeout_ms: WAIT_TIMEOUT_MS, next: 'judge --pr' }
 }
 
 function judgePrStep(c, s, e, file) {

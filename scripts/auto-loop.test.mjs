@@ -11,6 +11,7 @@ import {
   judgeRows, judgePr, partialDecision, reasonTable, schemaBlock, schemaDiff, progressLine, loopReport,
   parseScenarioOutput, extractJson, overTime, fillPrompt, skipComment, promptBlocks, TIME_BUDGET_MS, COMMANDS,
 } from './auto-loop.mjs'
+import * as autoLoop from './auto-loop.mjs'
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), 'auto-loop.mjs')
 const REPORT_MD = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'tdd-auto-loop', 'report.md'), 'utf8')
@@ -656,4 +657,89 @@ test('스크립트가 내는 사유 코드는 전부 report.md 사유 표에 있
   const literals = new Set([...src.matchAll(/'([a-z0-9]+(?:_[a-z0-9]+)+)'/g)].map((m) => m[1]))
   for (const c of literals) if (!notCodes.has(c)) assert.ok(CODES.has(c), `auto-loop.mjs의 '${c}'가 report.md 사유 표에 없다`)
   assert.ok(literals.has('over_time_budget') && literals.has('agent_died_2x'), '소스 검사가 실제로 코드를 읽는다')
+})
+
+// Codex 메인이 기본 지시("60초보다 긴 대기를 피하라")를 따라 wait_agent를 60000으로 줄였다
+// (이슈 133: 60초 대기 40번이 메인 토큰의 80%). agent를 띄우거나 다시 부르게 하는 출력마다 기다릴 시간을 같이 준다.
+test('agent를 띄우는 출력은 wait_timeout_ms 600000을 함께 준다', (t) => {
+  assert.equal(autoLoop.WAIT_TIMEOUT_MS, 600000)
+  const { c, judge } = issueCheckRun(t, { checkRequested: true })
+  judge({ verdict: '통과', blocking: [], cautions: [] })
+  assert.equal(COMMANDS.prompt(c, [64]).wait_timeout_ms, 600000, 'prompt')
+  const { c: pr } = issueCheckRun(t, { checkCautions: [], readyForPr: true, prAttempts: 0, agent: { ...AGENT, branch: 'feat/chat/issue-64' } })
+  assert.equal(COMMANDS['pr-prompt'](pr, [64]).wait_timeout_ms, 600000, 'pr-prompt')
+  // precheck는 gh·docker가 있어야 돌아서 소스로 본다: subagent_type을 내는 줄마다 대기 시간이 같이 있다
+  const spawns = readFileSync(CLI, 'utf8').split(/\r?\n/).filter((line) => /subagent_type:/.test(line))
+  assert.equal(spawns.length, 3, 'precheck·prompt·pr-prompt')
+  for (const line of spawns) assert.match(line, /wait_timeout_ms: WAIT_TIMEOUT_MS/)
+})
+
+test('JSON만 다시 받게 하는 resend도 wait_timeout_ms를 준다', (t) => {
+  const { cli, judge } = handoffFixture(t)
+  cli(['prompt', String(AGENT.issue)])
+  const result = judge({ notes: '스키마 밖 키' })
+  assert.equal(result.action, 'resend')
+  assert.equal(result.wait_timeout_ms, 600000)
+})
+
+// 이슈 133: 작업 agent 여섯이 .claude/harness.json을 각자 읽었고, gh issue view를 메인·1~3·4~6·PR이 따로 불렀다.
+// 스크립트가 이미 가진 값(설정·precheck에서 받은 본문)을 프롬프트에 넣는다.
+const PROMPT_CFG = {
+  scenariosDir: 'docs/s', specDoc: 'docs/spec.md', prdDir: 'docs/prd', adrDir: 'docs/adr', conventions: 'docs/conv.md',
+  baseBranch: 'main', branch: 'feat/{domain}/issue-{N}', test: 'run-all', testFile: 'run-one {file}', testFiles: 'run-some {files}',
+  typecheck: 'tc', verify: 'verify-all', coverage: '', designTokens: '', migrate: '', audit: 'audit-deps', securityExceptions: '',
+  yellowLedger: 'docs/y.md', srcGlobs: ['src'], generatedGlobs: ['**/build/**'], e2e: 'e2e-run', e2eConfig: 'e2e.config', e2eReport: 'e2e-report',
+  blockedCommands: [{ pattern: 'BLOCKED_PATTERN', reason: '훅이 막는다' }],
+}
+const ISSUE_BODY = '**선행**: 없음\n\n## 건드리는 것\n- API: 없음\n\n## Acceptance Criteria\n- [ ] Given 본문 표식, When 읽으면, Then 보인다'
+
+function promptRun(t, entry) {
+  const run = issueCheckRun(t, { checkCautions: [], issueBody: ISSUE_BODY, ...entry })
+  run.c.cfg = PROMPT_CFG
+  return run
+}
+
+function assertConfig(prompt, stage) {
+  const show = (v) => (typeof v === 'string' ? v || '""' : JSON.stringify(v))
+  for (const key of autoLoop.CONFIG_KEYS[stage]) assert.ok(prompt.includes(`\n  ${key}: ${show(PROMPT_CFG[key])}`), `${stage} ${key}`)
+  for (const key of Object.keys(PROMPT_CFG).filter((k) => !autoLoop.CONFIG_KEYS[stage].includes(k))) {
+    assert.ok(!prompt.includes(`\n  ${key}: `), `${stage}에 필요 없는 ${key}`)
+  }
+  assert.doesNotMatch(prompt, /BLOCKED_PATTERN/)
+  assert.doesNotMatch(prompt, /harness\.json 을 읽어라/)
+  assert.ok(prompt.endsWith(`--- 이슈 본문 ---\n${ISSUE_BODY}`), `${stage} 끝에 이슈 본문`)
+}
+
+test('만드는 agent 프롬프트에 단계 범위의 설정 값과 이슈 본문을 넣는다', (t) => {
+  assert.deepEqual(autoLoop.CONFIG_KEYS['1~3'].filter((k) => ['verify', 'audit'].includes(k)), [], '1~3단계는 전체 검증·감사를 돌리지 않는다')
+  assert.ok(autoLoop.CONFIG_KEYS['4~6'].includes('verify') && autoLoop.CONFIG_KEYS.pr.includes('e2e'))
+  const first = promptRun(t, {})
+  assertConfig(COMMANDS.prompt(first.c, [64]).prompt, '1~3')
+  const second = promptRun(t, { stage: 4, handoffAttempts: 1, attempts: 1, agent: { ...AGENT, ...STAGE3_REPORT } })
+  const p = COMMANDS.prompt(second.c, [64]).prompt
+  assertConfig(p, '4~6')
+  assert.match(p, /report\.md의 「## 반환 JSON」 절/, '4~6단계는 report.md 전체가 아니라 반환 JSON 절만 읽는다')
+})
+
+test('PR agent 프롬프트에 PR 범위의 설정 값과 이슈 본문을 넣는다', (t) => {
+  const { c } = promptRun(t, { readyForPr: true, prAttempts: 0, agent: { ...AGENT, branch: 'feat/chat/issue-64' } })
+  assertConfig(COMMANDS['pr-prompt'](c, [64]).prompt, 'pr')
+})
+
+test('이슈 본문을 받지 못한 상태(이전 실행)면 본문 절을 붙이지 않는다', (t) => {
+  const { c } = promptRun(t, { issueBody: undefined })
+  assert.doesNotMatch(COMMANDS.prompt(c, [64]).prompt, /--- 이슈 본문 ---/)
+})
+
+// 승인 루프는 메인(LLM)이 같은 값을 채운다. 키 목록이 두 곳에서 갈라지지 않게 한다
+test('승인 루프 prompts.md의 설정 값 키 목록이 자율 루프와 같다', () => {
+  const md = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'tdd-loop', 'prompts.md'), 'utf8')
+  for (const [stage, label] of [['1~3', '시작 단계 1~3'], ['4~6', '시작 단계 4~6'], ['pr', '7단계 PR agent']]) {
+    const line = md.split(/\r?\n/).find((l) => l.startsWith(`- ${label}: `))
+    assert.ok(line, `${label} 줄 없음`)
+    assert.deepEqual([...line.matchAll(/`([A-Za-z0-9]+)`/g)].map((m) => m[1]), autoLoop.CONFIG_KEYS[stage], label)
+  }
+  assert.match(md, /^\{설정 값\}$/m)
+  assert.match(md, /^--- 이슈 본문 ---\r?\n\{이슈 본문\}$/m)
+  assert.doesNotMatch(md, /harness\.json 을 읽어라/)
 })

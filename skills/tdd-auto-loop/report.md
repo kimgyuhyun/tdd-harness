@@ -57,7 +57,7 @@
 
 `refactor`는 5단계를 수행했으면 `done`, 코드 리뷰의 🟡가 0개여서 생략했으면 `skipped_no_yellow`다.
 
-`tests_total`은 **저장소 전체 스위트**, `tests_added`는 **이번 이슈가 더한 개수**다. `scenario_count`와 대조하는 건 `tests_added`다. 둘을 구분하지 않으면 멀쩡한 결과를 `collect_mismatch`로 잘못 SKIP한다.
+`tests_total`은 **저장소 전체 스위트**, `tests_added`는 **이번 이슈가 더한 개수**다. `tests_total`·`tests_failed`는 security-review 8단계에서 마지막으로 돌린 전체 검증의 출력에서 센다. `scenario_count`와 대조하는 건 `tests_added`다. 둘을 구분하지 않으면 멀쩡한 결과를 `collect_mismatch`로 잘못 SKIP한다.
 
 `security_scan`은 스캔을 수행했으면 `done`, `security-scope`가 `scan: false`를 반환해 생략했으면 `skipped_out_of_scope`다. 전체 검증 결과와 코드 지문은 security-review 8단계에 따라 기록한다.
 
