@@ -62,6 +62,7 @@ text({exit_code: r.exit_code, tail});
 | git 중 `.git`에 쓰는 명령(`add`·`commit`·`switch`·`branch`·`merge` 등) | `.git/index.lock` 권한 거부 — 샌드박스 안에서 `.git`은 읽기 전용이다 |
 | `docker`·`docker compose`, Testcontainers를 쓰는 테스트(`{test}`·`{testFiles}`·`{testFile}`·`{verify}`) | Docker 엔진 파이프 `Access is denied` |
 | 로컬 캐시를 쓰는 빌드 도구 | 빌드 도구의 캐시 잠금 파일 권한 거부 |
+| 네트워크를 쓰는 보안 검사(`{audit}`, 예: `npm audit`·`trivy`) | 레지스트리·취약점 DB 연결 실패 — 샌드박스 안에서는 네트워크가 꺼져 있다. `{audit}`은 명령 전체를 밖 실행 하나로 돌린다(이슈 135: npm audit을 샌드박스 안에서 돌려 네트워크 오류 뒤 다시 돌림, 약 15만 토큰) |
 
 `git add`와 `git commit`은 밖 실행 명령 하나로 묶는다. 예: PowerShell `git add <경로>; if ($?) { git commit -m "..." }`. 따로 올리면 자동 검토가 두 번 붙는다(이슈 134: add·commit을 따로 올려 약 62만 토큰).
 
@@ -69,7 +70,7 @@ text({exit_code: r.exit_code, tail});
 
 **샌드박스 밖으로 올리는 것은 위 표의 명령뿐이다.** 밖 실행은 명령마다 자동 검토 모델 호출이 따로 붙는다(이슈 130·131: 검토 70번·60번, 캐시 안 된 입력 토큰의 약 30~37%).
 
-- 그 밖은 샌드박스 안에서 돌린다. 읽기(`Get-Content`·`rg`·`git status`·`git log`·`git diff`·`git show`·`git rev-parse`), 하네스·스킬 파일, `code-fingerprint.mjs`, Docker를 쓰지 않는 프런트엔드 단위 테스트·타입 검사·린트가 여기에 든다.
+- 그 밖은 샌드박스 안에서 돌린다. 읽기(`Get-Content`·`rg`·`git status`·`git log`·`git diff`·`git show`·`git rev-parse`), 하네스·스킬 파일, `code-fingerprint.mjs`, Docker를 쓰지 않는 프런트엔드 단위 테스트·타입 검사·린트가 여기에 든다. `{audit}`은 네트워크를 써서 여기에 들지 않는다.
 - 밖에서 돌린 명령이 남기는 로그·파일은 `$env:TEMP`가 아니라 작업 폴더 안(빌드 출력 폴더 아래 등)에 쓴다. 안과 밖은 TEMP 폴더가 달라서, 밖에서 쓴 파일을 안에서 못 찾고 다시 밖으로 올리게 된다.
 - 돌고 있는 테스트를 프로세스 명령(`jps`·`jcmd`·`Get-Process`·`Stop-Process`)으로 들여다보지 않는다. 샌드박스는 다른 계정으로 돌아서 안에서는 그 프로세스가 보이지 않는다. 명령이 끝날 때까지 기다린 뒤(위 긴 명령 규칙) 로그와 테스트 결과 파일을 읽는다.
 - 샌드박스 밖 명령을 한꺼번에 보내지 않는다(`Promise.allSettled` 등). 하나씩 따로 검토되고, 동시에 검토하면 검토 대화가 갈라져 더 든다.

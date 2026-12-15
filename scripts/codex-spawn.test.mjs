@@ -235,6 +235,19 @@ for (const file of escalators) {
   })
 }
 
+// 이슈 135: 보안 점검에서 npm audit을 샌드박스 안에서 돌려 네트워크 오류가 났고, trivy와 함께 밖으로 다시 돌려
+// trivy가 두 번 돌았다(캐시 읽기 약 15만 토큰). 네트워크를 쓰는 {audit}은 처음부터 밖 실행 하나로 돌리게 한다.
+for (const file of escalators) {
+  test(`${file} — 네트워크를 쓰는 보안 검사({audit})를 처음부터 밖 실행 하나로 돌리게 한다`, () => {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(text, /네트워크를 쓰는 보안 검사\(`?\{audit\}`?, 예: `?npm audit`?·`?trivy`?\)/, '밖 실행 목록에 {audit}(npm audit·trivy) 없음')
+    assert.match(text, /`?\{audit\}`? ?은 명령 전체를 밖 실행 하나로 돌린다/, '{audit} 한 번에 밖 실행 지시 없음')
+    assert.match(text, /이슈 135: npm audit을 샌드박스 안에서 돌려 네트워크 오류 뒤 다시 돌림, 약 15만 토큰/, '이슈 135 근거 없음')
+    const inside = text.split(/\r?\n/).find((line) => line.includes('그 밖은 샌드박스 안에서 돌린다'))
+    assert.match(inside, /`?\{audit\}`? ?은 네트워크를 써서 여기에 들지 않는다/, '안에서 돌릴 목록이 {audit}을 빼지 않음')
+  })
+}
+
 // 이슈 134: 메인이 대기 사이·게이트에서 단계 스킬·테스트 결과 XML·시나리오 문서를 읽고,
 // 사전 점검에서 triage를 읽고 git branch -avv를 돌렸다(약 85만 토큰).
 for (const file of ['skills/tdd-loop/SKILL.md', 'skills/tdd-auto-loop/SKILL.md', ...mains]) {

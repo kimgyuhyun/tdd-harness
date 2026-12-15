@@ -24,6 +24,16 @@ const allowed = [
     reason: '여러 스택 예시',
   },
   {
+    file: 'skills/tdd-auto-loop/codex.md',
+    name: 'npm',
+    reason: '이슈 135 근거(실제로 샌드박스 안에서 돌린 명령)와 {audit} 예시다.',
+  },
+  {
+    file: 'skills/tdd-loop/codex.md',
+    name: 'npm',
+    reason: '이슈 135 근거(실제로 샌드박스 안에서 돌린 명령)와 {audit} 예시다.',
+  },
+  {
     file: 'skills/tdd-red/SKILL.md',
     name: 'Vitest',
     reason: '여러 스택 예시',
