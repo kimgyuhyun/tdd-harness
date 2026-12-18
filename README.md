@@ -415,7 +415,7 @@ claude plugin validate .
 
 ## 참고한 것
 
-**뼈대** — 인프런 [나만의 Claude Code 하네스](https://www.inflearn.com/course/my-own-claude-code-h) (프롱트). 기획 인터뷰부터 TDD, 보안 점검, 자율 루프까지의 단계 구성과 `feature-planner`의 질문·비교 기준을 참고했다.
+**뼈대** — 인프런 [나만의 Claude Code 하네스](https://www.inflearn.com/course/my-own-claude-code-h) (프롱트). 기획 인터뷰부터 TDD, 보안 점검, 자율 루프까지의 단계 구성과 기획 방식을 참고했다.
 
 **규칙** — 아래 자료의 생각을 이 하네스에 맞게 고쳐 넣었다.
 
