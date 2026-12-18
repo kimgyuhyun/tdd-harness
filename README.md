@@ -412,3 +412,20 @@ claude plugin validate .
 - 시나리오 수를 센 사람이 보고하면 그건 검사가 아니다 → 대조 스크립트
 - 공유 개발 DB에 적용하는 마이그레이션 명령은 에이전트를 600초 세운다 → 차단
 - `git checkout -- <파일>`은 인덱스 기준이라 같은 파일의 앞선 항목까지 되돌린다 → 통과 즉시 `git add`
+
+## 참고한 것
+
+**뼈대** — 인프런 [나만의 Claude Code 하네스](https://www.inflearn.com/course/my-own-claude-code-h) (프롱트). 기획 인터뷰부터 TDD, 보안 점검, 자율 루프까지의 단계 구성과 `feature-planner`의 질문·비교 기준을 참고했다.
+
+**규칙** — 아래 자료의 생각을 이 하네스에 맞게 고쳐 넣었다.
+
+| 출처 | 참고한 것 | 들어간 곳 |
+| --- | --- | --- |
+| [obra/superpowers](https://github.com/obra/superpowers) (MIT) | 원인부터 찾는 디버깅, 독립 코드 리뷰, 손으로 계산한 기대값, 놓치기 쉬운 위험, builder-check, 되읽기, 실행한 출력으로만 완료 보고 | `tdd-green`, `code-reviewer`, `tdd-red`, `test-scenarios`, `feature-planner`, `issue-worker` |
+| [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) `interview-me` (MIT) | 이유와 성공 기준 묻기, 모호한 답 되묻기 | `feature-planner` |
+| [mattpocock/skills](https://github.com/mattpocock/skills) `grilling` (MIT) | 찾을 수 있는 사실은 묻지 않기 | `feature-planner` |
+| 우아한형제들 [AI에게 일머리 가르치기 ①](https://techblog.woowahan.com/28663/) | 구현 뒤 기준 문서를 맞추는 일을 자동화 | `prd-candidates.mjs`, `create-pr` |
+| 우아한형제들 [AI에게 일머리 가르치기 ②](https://techblog.woowahan.com/28696/) | 흐름은 코드로 강제, 판단 기준은 한곳에, 개발 전 검수 | `auto-loop.mjs`, `rules-single-source.test.mjs`, `issue-checker` |
+| 우아한형제들 [ESLint에서 oxlint로](https://techblog.woowahan.com/28843/) | 기계로 판정되는 규칙은 스크립트로, 경고를 쌓아 두지 않기 | `check-green-tests.mjs`, `check-pr-ready.mjs`, `yellow-decisions.mjs` |
+
+**쓰면서 더한 것** — 시나리오와 테스트 이름을 대조하는 스크립트, 검증자 원문 보존, AC 부분 충족 처리. 이유는 위 「팀에 권하고 싶어지면」에 적었다.
