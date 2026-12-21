@@ -32,7 +32,7 @@ Claude Code가 아니라 Codex에서 이 스킬을 읽을 때만 적용한다. �
 | 작업 agent를 도와야 한다, 방향을 잡아 줘야 한다 | 지시를 보내지 않는다. 막히면 작업 agent가 멈춰서 말한다 |
 | 대기 시간을 줄여야 반응이 빠르다 | 끝나면 바로 풀린다. 줄이지 않는다 |
 
-**30초를 넘길 셸 명령은 exec 셀 하나 안에서 기다린다.** 사전 점검의 `{test}`처럼 오래 걸리는 명령은 exec 셀 하나 안에서 명령이 끝날 때까지 기다린다. 첫 줄 pragma의 `yield_time_ms`는 예상 시간의 두 배쯤으로 잡고, 출력은 끝부분만 모은다. 밖에서 돌릴 명령이면 `exec_command` 인자에 `sandbox_permissions`·`justification`을 더한다.
+**30초를 넘길 셸 명령은 exec 셀 하나 안에서 기다린다.** 전체 `{verify}`처럼 오래 걸리는 명령은 exec 셀 하나 안에서 명령이 끝날 때까지 기다린다. 첫 줄 pragma의 `yield_time_ms`는 예상 시간의 두 배쯤으로 잡고, 출력은 끝부분만 모은다. 밖에서 돌릴 명령이면 `exec_command` 인자에 `sandbox_permissions`·`justification`을 더한다.
 
 ```js
 // @exec: {"yield_time_ms": 900000, "max_output_tokens": 4000}

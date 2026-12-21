@@ -9,7 +9,8 @@
 //   node auto-loop.mjs precheck N            AC·워킹트리·브랜치·도커·gh 확인 → 검수 agent 프롬프트
 //   node auto-loop.mjs judge N --check <파일> 검수 agent JSON 판정
 //   node auto-loop.mjs prompt N              만드는 agent 프롬프트(1~3단계, 교대 뒤에는 4~6단계). 죽은 뒤 다시 부르면 재시도(두 agent 합쳐 이슈에 한 번까지)
-//   node auto-loop.mjs security-scope N      이슈의 base..HEAD에서 보안 스캔 대상과 근거를 계산
+//   node auto-loop.mjs security-scope N [--base B]  이슈의 base..HEAD에서 보안 스캔 대상과 근거를 계산.
+//                                            승인 루프에는 진행 상태가 없어 --base로 받는다
 //   node auto-loop.mjs judge N --json <파일> 만드는 agent JSON 판정 (1~3단계 agent의 OK는 교대, 4~6단계 agent는 시나리오 대조·범위 대조 포함)
 //   node auto-loop.mjs pr-prompt N           PR agent 프롬프트. 다시 부르면 재시도(한 번까지)
 //   node auto-loop.mjs judge N --pr <파일>   PR agent JSON으로 판정을 마친다
@@ -679,8 +680,8 @@ function securityScope(c, e, tip) {
   return { scan: hits.length > 0, hits }
 }
 
-function cmdSecurityScope(c, [n]) {
-  return securityScope(c, entryOf(loadState(c), n), 'HEAD')
+function cmdSecurityScope(c, [n], { base } = {}) {
+  return securityScope(c, base ? { base } : entryOf(loadState(c), n), 'HEAD')
 }
 
 function runScenarioCheck(c, e, branch) {
