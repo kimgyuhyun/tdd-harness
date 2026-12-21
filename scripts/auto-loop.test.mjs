@@ -330,6 +330,18 @@ test('security-scope: 의존성·설정·인증 경로·추가 로그를 이유�
   assert.deepEqual(result.hits.sort((a, b) => a.file.localeCompare(b.file)), expected.sort((a, b) => a.file.localeCompare(b.file)))
 })
 
+test('security-scope: --base를 주면 루프 상태 없이 판정한다(승인 루프)', (t) => {
+  const { git, write, commit, cli } = loopFixture(t)
+  rmSync(join(git('rev-parse', '--show-toplevel'), '.git', 'harness-auto-loop.json'))
+  write('src/plain.ts', 'export const count = 1\n')
+  commit()
+  assert.deepEqual(cli(['security-scope', '7', '--base', 'main']), { scan: false, hits: [] })
+  write('src/security/Policy.ts', 'changed\n')
+  commit()
+  assert.deepEqual(cli(['security-scope', '7', '--base', 'main']),
+    { scan: true, hits: [{ reason: 'auth', file: 'src/security/Policy.ts' }] })
+})
+
 test('security-scope: 로그 삭제·순수 경로 이동·커밋 전 변경은 추가 로그가 아니다', (t) => {
   const { git, write, commit, cli } = loopFixture(t, {
     'src/old.ts': "logger.info('moved')\n",

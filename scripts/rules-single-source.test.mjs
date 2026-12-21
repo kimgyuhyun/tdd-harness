@@ -26,7 +26,7 @@ const rules = [
     id: 'decision-boundaries',
     canonical: 'skills/test-scenarios/SKILL.md',
     phrases: [
-      'X 직전·정확히 X·X 이후',
+      '판정이 갈리는 이웃한 두 값',
       '그 시나리오의 값이 경계에 붙어 있어야 한다',
     ],
   },
