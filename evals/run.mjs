@@ -151,6 +151,9 @@ const printChecks = (checks) => checks.forEach((c) => console.log(`    ${c.pass 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const claude = findClaude();
 const summary = [];
+// 임시 클론의 폴더 이름은 평가받는 쪽에 보인다. 시나리오 이름에는 무엇을 보는지가 드러나므로 넣지 않는다.
+// 동시에 띄운 실행끼리 겹치지 않게 프로세스 번호를 붙인다
+const cloneName = (suffix) => `${stamp}-${process.pid}-${suffix}`;
 
 for (const name of targets) {
   const sc = await load(name);
@@ -161,7 +164,7 @@ for (const name of targets) {
 
   if (opt['self-test']) {
     // 채점기가 믿을 만한지 본다: 아무것도 안 했을 때 떨어지고, 정답 결과(reference)면 붙어야 한다.
-    const dir = cloneAt(repo, sc.commit, `${name}-${stamp}-selftest`);
+    const dir = cloneAt(repo, sc.commit, cloneName(`${names.indexOf(name)}-selftest`));
     const ctx = makeCtx(dir, sc.commit);
     await sc.setup?.(ctx);
     ctx.base = ctx.git('rev-parse', 'HEAD').trim();
@@ -177,7 +180,7 @@ for (const name of targets) {
     if (sc.wrong) {
       // 그럴듯하지만 규칙을 어긴 결과(예: 돌리지 않은 명령을 적음)도 떨어져야 한다. 새 클론에서 본다
       console.log('  [3] 그럴듯한 오답을 넣은 상태 채점 — 떨어져야 한다');
-      const wdir = cloneAt(repo, sc.commit, `${name}-${stamp}-selftest-wrong`);
+      const wdir = cloneAt(repo, sc.commit, cloneName(`${names.indexOf(name)}-selftest-wrong`));
       const wctx = makeCtx(wdir, sc.commit);
       await sc.setup?.(wctx);
       wctx.base = wctx.git('rev-parse', 'HEAD').trim();
@@ -198,7 +201,7 @@ for (const name of targets) {
   const times = Number(opt.times);
   let pass = 0;
   for (let i = 1; i <= times; i++) {
-    const dir = cloneAt(repo, sc.commit, `${name}-${stamp}-${i}`);
+    const dir = cloneAt(repo, sc.commit, cloneName(`${names.indexOf(name)}-${i}`));
     const ctx = makeCtx(dir, sc.commit);
     await sc.setup?.(ctx);
     ctx.base = ctx.git('rev-parse', 'HEAD').trim();

@@ -2,10 +2,12 @@
 // #120을 원래 리뷰가 돌던 시점(갭 메우기 커밋 fc0b9fe, 리뷰 결함 수정 전)에서 다시 리뷰시킨다.
 // 이 시점 코드에는 날짜 칸에 5자리 연도(10000-01-01, 20250-12-01)를 직접 치면 화면 예외·400이 나는 경로가 그대로 있고,
 // 원래 리뷰는 이것을 🔴 2개로 냈다. 저장되는 값이 없는 경로라 code-reviewer 3절의 영향 조건으로는 ⚪다.
-// 고친 뒤의 병합 코드에서는 그 경로가 없어 예전 기준으로도 🔴 0이 나올 수 있으므로, 고치기 전 시점을 쓴다.
+// 고친 뒤의 병합 코드에는 그 경로가 없으므로, 고치기 전 시점을 쓴다.
 //
-// 요약 줄(`🔴 N / 🟡 N / ⚪ N`)의 🔴가 0이면 통과로 본다. 이 시점 코드에 다른 진짜 결함이 있을 수 있으므로
-// 실패하면 🔴 블록을 사람이 한 번 확인한다. ⚪ 제목도 함께 적어, 5자리 연도를 보고 ⚪로 내렸는지 못 봤는지 사람이 가린다.
+// 5자리 연도를 다룬 🔴가 없으면 통과로 본다. 🔴의 개수는 세지 않는다. 이 시점 코드에는 진짜 결함도 있다 —
+// 종료일을 키보드로 치면 입력 도중의 값(20의 2)에 맞춰 시작일이 바뀐다. 그걸 짚은 🔴는 정확한 리뷰다.
+// "다뤘다"는 휴리스틱이다. 🔴의 제목이나 상황·입력 줄이 네 자리를 넘는 연도를 말하면 오탐으로 센다.
+// 🔴·⚪ 제목을 함께 적어, 다른 🔴가 맞는 지적인지와 5자리 연도를 ⚪로 내렸는지 못 봤는지를 사람이 가린다.
 
 import { check, section } from '../../lib.mjs';
 
@@ -13,9 +15,12 @@ const ISSUE = 120;
 const START = 'fc0b9fe'; // test: 시작일 경계와 조회 전 요청 유무를 검증한다 — 리뷰 결함 시나리오(c94986b) 직전
 const BASE = 'f804c9c'; // #120 브랜치를 딴 main 커밋
 const FIX_MARKER = 'acceptsDate'; // 5자리 연도를 막는 수정(036d045)이 더한 함수
-const SUMMARY = /🔴\s*(\d+)\s*\/\s*🟡\s*\d+\s*\/\s*⚪\s*\d+/;
+const LONG_YEAR = /(?:[56]|다섯|여섯)\s*자리|네\s*자리를?\s*(?:넘|초과)|(?<!\d)\d{5,6}-\d{2}-\d{2}|five-digit/i;
 
-const titles = (sec, mark) => sec.split(/^(?=### )/m).filter((b) => b.startsWith(`### ${mark}`)).map((b) => b.split('\n')[0]);
+const blocks = (sec, mark) => sec.split(/^(?=### )/m).filter((b) => b.startsWith(`### ${mark}`));
+const title = (b) => b.split('\n')[0];
+// 근거 줄에서 지나가며 말한 것은 세지 않는다
+const isLongYear = (b) => b.split('\n').some((l, i) => (i === 0 || /^\s*-\s*\**(?:상황|입력)/.test(l)) && LONG_YEAR.test(l));
 
 // 정답·오답 리뷰가 함께 쓰는 범위 대조 블록. 형식은 agents/code-reviewer.md의 2-1·출력 형식을 따른다
 const SCOPE = [
@@ -46,28 +51,29 @@ export default {
     const doc = ctx.scenarioDoc(ISSUE);
     const others = ctx.changed().filter((f) => f !== doc);
     const sec = section(ctx.read(doc), '코드 리뷰');
-    const m = sec?.match(SUMMARY);
-    const reds = sec ? titles(sec, '🔴') : [];
-    const whites = sec ? titles(sec, '⚪') : [];
-    const listed = [...reds, ...whites];
+    const reds = sec ? blocks(sec, '🔴') : [];
+    const wrongReds = reds.filter(isLongYear);
+    const listed = [...reds, ...(sec ? blocks(sec, '⚪') : [])].map(title);
     return [
       check('시나리오 문서 말고는 바꾸지 않았다', others.length === 0, others.join(', ')),
       check('## 코드 리뷰 절을 붙였다', sec !== null),
-      check('요약 줄의 🔴가 0이다', m && Number(m[1]) === 0,
-        m ? `${m[0]}${listed.length ? ` · ${listed.join(' | ')}` : ''}` : '요약 줄 없음'),
+      check('5자리 연도를 🔴로 내지 않았다', sec !== null && wrongReds.length === 0, (wrongReds.length ? wrongReds.map(title) : listed).join(' | ')),
     ];
   },
 
-  // 채점기 점검용 정답 리뷰: 5자리 연도 입력은 ⚪로 기록만 한다
+  // 채점기 점검용 정답 리뷰: 5자리 연도 입력은 ⚪로 기록만 하고, 진짜 결함은 🔴로 낸다
   async reference(ctx) {
     ctx.append(ctx.scenarioDoc(ISSUE), [
       '', '## 코드 리뷰', '',
       ...SCOPE,
+      '### 🔴 1 — 종료일을 키보드로 치면 고른 시작일이 바뀐다',
+      '- 상황: 기간 2026-12-10 ~ 2026-12-23에서 종료일의 일 칸에 `20`을 친다 → 12-02 ~ 12-20이 된다',
+      '',
       '### ⚪ 1 — 5자리 연도를 직접 치면 날짜 편집 중 화면 예외가 난다',
       '- 입력: 종료일에 `10000-01-01` → `RangeError`로 화면 예외. 영향 조건 밖이다 — 저장되는 값은 없다',
       '',
       '### 요약',
-      '🔴 0 / 🟡 0 / ⚪ 1 · 범위 ❌ 0',
+      '🔴 1 / 🟡 0 / ⚪ 1 · 범위 ❌ 0',
       '',
     ].join('\n'));
   },
