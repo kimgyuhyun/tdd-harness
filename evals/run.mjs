@@ -60,7 +60,7 @@ function findClaude() {
     for (const a of readdirSync(root)) {
       const cc = join(root, a, 'claude-code');
       if (!existsSync(cc)) continue;
-      for (const ver of readdirSync(cc)) {
+      for (const ver of readdirSync(cc).filter((x) => statSync(join(cc, x)).isDirectory())) {
         for (const h of readdirSync(join(cc, ver)).filter((x) => statSync(join(cc, ver, x)).isDirectory())) {
           const exe = join(cc, ver, h, 'claude.exe');
           if (existsSync(exe)) found.push({ ver, exe });
