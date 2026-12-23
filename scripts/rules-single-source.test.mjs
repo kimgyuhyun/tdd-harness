@@ -90,6 +90,36 @@ const rules = [
       '프롬프트 끝에 `--- 이슈 본문 ---`이 있으면',
     ],
   },
+  {
+    id: 'monitor-timeout-from-expected-time',
+    canonical: 'agents/issue-worker.md',
+    phrases: [
+      'Monitor의 `timeout_ms`는 예상 시간의 두 배로 잡는다',
+      '출력 파일이 늘고 있는지, 테스트가 실제로 시작했는지',
+    ],
+  },
+  {
+    id: 'mutations-run-in-groups',
+    canonical: 'agents/ac-verifier.md',
+    phrases: [
+      '변이는 묶어서 한 번에 돌린다',
+      '예상과 하나라도 다르면 그 묶음만 변이를 하나씩 다시 돌린다',
+    ],
+  },
+  {
+    id: 'setup-only-test-edits',
+    canonical: 'skills/tdd-green/SKILL.md',
+    phrases: [
+      '고친 뒤에도 그 테스트가 같은 시나리오 문장을 같은 단언으로 확인하는가',
+    ],
+  },
+  {
+    id: 'setup-only-test-edits-approval',
+    canonical: 'skills/test-scenarios/SKILL.md',
+    phrases: [
+      '이 승인에는 Green에서 테스트의 준비 코드만 고치는 것이 포함됩니다',
+    ],
+  },
 ]
 
 const root = fileURLToPath(new URL('../', import.meta.url))
