@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { posix, resolve } from 'node:path'
+import { readFileSync, realpathSync } from 'node:fs'
+import { posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { reasonTable } from './auto-loop.mjs'
@@ -453,7 +453,7 @@ export function formatReport({ base, documents, skip, ac, review, existing, yell
   return lines.join('\n')
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     const { values } = parseArgs({ options: { json: { type: 'boolean' }, all: { type: 'boolean' } } })
     const report = collectReport({ all: values.all })
