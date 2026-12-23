@@ -28,7 +28,7 @@
 // 종료 코드: 0 = JSON을 냈다(SKIP 판정도 0이다), 2 = 사용법·설정·예상 못 한 오류
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { checkYellowDecisions, parseLedgerRows, readYellowLedger } from './yellow-decisions.mjs'
@@ -910,4 +910,4 @@ function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main()
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main()

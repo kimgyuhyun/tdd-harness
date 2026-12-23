@@ -3,8 +3,8 @@
 // 종료 코드: 0 = 일치, 1 = 결정·장부 불일치, 2 = 사용법·입력 오류.
 
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { readFileSync, realpathSync } from 'node:fs'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const REVIEW = '코드 리뷰'
@@ -168,7 +168,7 @@ function main() {
   process.exitCode = errors.length ? 1 : 0
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     main()
   } catch (error) {

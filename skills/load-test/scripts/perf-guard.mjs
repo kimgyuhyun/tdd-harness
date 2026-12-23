@@ -22,7 +22,7 @@
 // 종료 코드: 0 통과 / 1 lint 위반·준비 비율 초과 / 2 사용법·입력 오류(값을 못 읽음)
 //            preflight: 30 lint 위반, 31 다른 측정 스택이 떠 있음, 32 빌드·테스트·다른 부하가 돌고 있음, 33 이유 없는 새 스택,
 //                       34 측정 단계 위반(배포 전인데 계단·반복·긴 예산, 배포 후인데 대상이 이 PC)
-import { appendFileSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
@@ -619,4 +619,4 @@ function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main()
+if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main()
