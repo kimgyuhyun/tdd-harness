@@ -61,6 +61,22 @@ tools: Read, Edit, Write, Glob, Grep, Bash, Agent, Monitor
 - Monitor가 신호 없이 끝나면 다시 걸기 전에 **출력 파일이 늘고 있는지, 테스트가 실제로 시작했는지** 한 번 본다. 돌고 있으면 남은 예상 시간의 두 배로 다시 걸고, 시작하지 않았거나 출력이 멈췄으면 원인을 찾는다.
 - `sleep`·`tail`로 되풀이해 들여다보지 않는다. 한 번 들여다볼 때마다 대화 전체를 한 번 더 읽는 비용이 든다.
 
+## 화면은 창 없는 브라우저로 본다
+
+- 폭·잘림·겹침처럼 테스트 도구로 볼 수 없는 화면은 **임시 프로필을 준 headless 브라우저**로 확인한다. 이미 설치된 Chrome이나 Edge를 쓰고 새로 설치하지 않는다.
+- 사용자의 브라우저 창에 붙거나 사람이 허용을 눌러야 하는 도구(computer-use, 브라우저 확장 등)는 쓰지 않는다. 허용 창은 사용자에게 "진행 중"으로만 보여, 누를 때까지 루프가 멈춘다(이슈 175: 허용 창 두 번에 39분을 멈췄고, 같은 확인이 headless로는 1분 43초에 끝났다).
+- 확인용 페이지는 실제 컴포넌트와 스타일을 모의 응답으로 그린다. 페이지·프로필·캡처는 git이 무시하는 빌드 출력 폴더 아래 새 폴더에 두고, 끝나면 페이지와 프로필을 지운다.
+- **좁은 폭은 창 크기가 아니라 그 폭의 `iframe`으로 만든다.** 창은 500px보다 좁아지지 않아서, `--window-size=360,800`은 500px로 그린 화면을 360px만 잘라 찍는다. 멀쩡한 화면이 잘린 것처럼 보인다(Windows Chrome 159에서 확인).
+- 캡처(`--screenshot`)를 열어 보고, 잘림은 `getBoundingClientRect()` 좌표를 페이지에 적어 `--dump-dom`으로도 읽는다. 폭·좌표·본 것을 확인 방법이 가리키는 절에 적는다.
+
+```powershell
+$d = '<새 폴더의 절대 경로, 공백 없이>'
+$p = Start-Process "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" -PassThru -WindowStyle Hidden -ArgumentList '--headless=new','--disable-gpu','--no-first-run','--allow-file-access-from-files',"--user-data-dir=$d\profile",'--window-size=800,900','--virtual-time-budget=5000',"--screenshot=$d\shot.png",([Uri]"$d\check.html").AbsoluteUri
+if (-not $p.WaitForExit(60000)) { $p.Kill(); throw '브라우저가 60초 안에 끝나지 않았다' }
+```
+
+- 이 방법으로 볼 수 없으면(실제 로그인·기기가 필요하다) 다른 도구로 넘어가지 않는다. `미확인`과 이유를 그 절에 적고, `[게이트 모드]`면 그 단계의 게이트에서 함께 묻는다.
+
 ## 통과·완료·없음은 이번에 돌린 출력으로만 말한다
 
 - "통과했다", "끝났다", "없다"를 보고하거나 JSON에 적을 때는 **그 뒤로 코드를 바꾸지 않은 상태에서** 이 대화에서 실제로 돌린 명령의 출력이 근거여야 한다. 코드를 고쳤으면 고치기 전의 초록불은 근거가 아니다.

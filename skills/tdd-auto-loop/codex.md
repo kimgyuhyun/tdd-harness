@@ -63,6 +63,7 @@ text({exit_code: r.exit_code, tail});
 | `docker`·`docker compose`, Testcontainers를 쓰는 테스트(`{test}`·`{testFiles}`·`{testFile}`·`{verify}`) | Docker 엔진 파이프 `Access is denied` |
 | 로컬 캐시를 쓰는 빌드 도구 | 빌드 도구의 캐시 잠금 파일 권한 거부 |
 | 네트워크를 쓰는 보안 검사(`{audit}`, 예: `npm audit`·`trivy`) | 레지스트리·취약점 DB 연결 실패 — 샌드박스 안에서는 네트워크가 꺼져 있다. `{audit}`은 명령 전체를 밖 실행 하나로 돌린다(이슈 135: npm audit을 샌드박스 안에서 돌려 네트워크 오류 뒤 다시 돌림, 약 15만 토큰) |
+| 화면을 보는 headless 브라우저 | 오류도 출력도 없이 끝난다(이슈 175) |
 
 `git add`와 `git commit`은 밖 실행 명령 하나로 묶는다. 예: PowerShell `git add <경로>; if ($?) { git commit -m "..." }`. 따로 올리면 자동 검토가 두 번 붙는다(이슈 134: add·commit을 따로 올려 약 62만 토큰).
 
