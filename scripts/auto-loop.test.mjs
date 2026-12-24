@@ -470,6 +470,8 @@ test('loopReport: report.md 루프 리포트 모양, ⚠️ 줄은 늘 낸다', 
     '  ⚠️ security recommended 2건 · E2E 전부 미실행',
   ].join('\n'))
   assert.match(loopReport([]), /⚠️ security recommended 0건 · E2E 전부 미실행/)
+  assert.match(loopReport([], [37, 41]), /이미 닫혀 있어 건너뜀: #37 #41/)
+  assert.doesNotMatch(loopReport([]), /건너뜀/)
 })
 
 test('skipComment: 진행 한 줄·사유 뜻·브랜치·stash·사람이 정할 것·시나리오 대조를 담는다', () => {

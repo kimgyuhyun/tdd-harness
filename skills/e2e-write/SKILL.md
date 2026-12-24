@@ -82,6 +82,8 @@ E2E는 느리고, 잘 깨지고, 실패했을 때 원인을 찾기 어렵다. �
 [GATE] 어떤 시나리오를 쓸지 승인받은 뒤 코드를 쓴다
 ```
 
+맨 위에 `${CLAUDE_PLUGIN_ROOT}/skills/tdd-loop/gate-summary.md` 양식의 사람용 요약을 붙인다(Codex의 하네스 루트는 `C:/tdd-harness`).
+
 E2E는 한번 쓰면 계속 돌아가는 비용이라, 무엇을 담을지가 어떻게 쓸지보다 중요하다.
 
 ### 3. Playwright 설정이 없으면 만든다

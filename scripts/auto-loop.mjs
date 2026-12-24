@@ -366,7 +366,7 @@ export function skipComment(e, meanings = new Map(), stashed = false) {
 }
 
 // 루프 리포트. ⚠️ 줄은 반드시 낸다 — 자율 실행은 "문제 없었다"가 아니라 "SKIP 조건에 안 걸렸다"는 뜻이다
-export function loopReport(entries) {
+export function loopReport(entries, closed = []) {
   const ok = entries.filter((e) => e.status === 'OK')
   const skip = entries.filter((e) => e.status === 'SKIP')
   const manual = entries.filter((e) => e.status === 'MANUAL')
@@ -379,6 +379,7 @@ export function loopReport(entries) {
     )
     out.push(`  🙋 사람 차례 — ${parts.join(' · ')}`)
   }
+  if (closed.length) out.push(`  이미 닫혀 있어 건너뜀: ${closed.map((n) => `#${n}`).join(' ')}`)
   out.push('')
   const decisions = entries.map((e) => e.agent?.needs_decision).filter(Boolean)
   if (decisions.length) {
@@ -890,7 +891,7 @@ function cmdReport(c) {
   const s = loadState(c)
   const open = s.order.filter((n) => !s.issues[n].status)
   if (open.length) return { ok: false, error: `아직 끝나지 않은 이슈: ${open.map((n) => `#${n}`).join(' ')}` }
-  let report = loopReport(s.order.map((n) => s.issues[n]))
+  let report = loopReport(s.order.map((n) => s.issues[n]), s.closed)
   const ledger = readYellowLedger(c.top, c.cfg.yellowLedger)
   if (ledger !== null) {
     const dates = parseLedgerRows(ledger).map((row) => row.date).sort()
