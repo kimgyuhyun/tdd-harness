@@ -38,7 +38,7 @@ cat .claude/harness.json
 gh issue view {N}
 ```
 
-체크박스 항목이 AC다. 시나리오 문서는 `{scenariosDir}/issue-{N}.md`다. 부르는 쪽이 재검증 대상 AC 번호를 지정하면 해당 AC만 원래 번호로 판정한다.
+이슈 본문이 프롬프트에 있으면 부르지 않고 그 본문을 쓴다. 체크박스 항목이 AC다. 시나리오 문서는 `{scenariosDir}/issue-{N}.md`다. 부르는 쪽이 재검증 대상 AC 번호를 지정하면 해당 AC만 원래 번호로 판정한다.
 
 ### 2. 각 AC마다 세 가지를 확인한다
 
