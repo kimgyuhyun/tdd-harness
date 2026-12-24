@@ -107,6 +107,14 @@ const rules = [
     ],
   },
   {
+    id: 'device-removal-checked-by-verifier',
+    canonical: 'skills/tdd-green/SKILL.md',
+    phrases: [
+      '장치를 빼 보는 확인은 AC 검증에서 한 번만 한다',
+      'AC 검증이 다시 돌지 않는 수정에서 그런 장치를 더하거나 바꿨으면',
+    ],
+  },
+  {
     id: 'setup-only-test-edits',
     canonical: 'skills/tdd-green/SKILL.md',
     phrases: [
