@@ -128,6 +128,14 @@ const rules = [
       '이 승인에는 Green에서 테스트의 준비 코드만 고치는 것이 포함됩니다',
     ],
   },
+  {
+    id: 'gate-summary-for-people',
+    canonical: 'skills/tdd-loop/gate-summary.md',
+    phrases: [
+      '사람은 이 요약만 읽고 정할 수 있어야 한다',
+      '다음은 묶거나 빼지 않는다',
+    ],
+  },
 ]
 
 const root = fileURLToPath(new URL('../', import.meta.url))

@@ -30,8 +30,9 @@ case "$MODE" in
 esac
 
 mkdir -p "$OUT"
+# preflight는 --out 파일이 있는 폴더에 회차를 센다. 라벨별 폴더($OUT)를 주면 회차·시간 제한이 갈라진다
 node "$GUARD" preflight --stage pre-deploy --mode "$MODE" --budget-min "$BUDGET_MIN" \
-  --project "$PROJECT" --prefix "$PREFIX" --out "$OUT/host-before.txt"
+  --project "$PROJECT" --prefix "$PREFIX" --out "$ROOT/host-before-$LABEL.txt"
 
 {
   echo "mode $MODE"

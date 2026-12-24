@@ -175,6 +175,16 @@ export function nextRow(rows, from, seen) {
   return rows.slice(start).find((r) => !seen.has(r.issue) && r.loop !== '완료') ?? null
 }
 
+// `완료` 표시는 머지 뒤 문서 커밋으로 한꺼번에 들어간다. 그 전에 다시 부르면 이미 닫힌 이슈를 또 만든다.
+// 닫힌 이슈는 본 것으로 치고 다음 행으로 넘어간다. 표에 없는 번호는 조회하지 않는다
+export function nextOpenRow(rows, from, seen, isClosed) {
+  for (;;) {
+    const row = nextRow(rows, from, seen)
+    if (!row || row.missing || !isClosed(row.issue)) return row
+    seen.add(row.issue)
+  }
+}
+
 // ---------- 선행과 base ----------
 
 // 이슈 본문의 `**선행**` 줄 → 이슈 번호 목록. 줄이 없으면 null(선행이 없는 것인지 안 적은 것인지 모른다),
@@ -356,7 +366,7 @@ export function skipComment(e, meanings = new Map(), stashed = false) {
 }
 
 // 루프 리포트. ⚠️ 줄은 반드시 낸다 — 자율 실행은 "문제 없었다"가 아니라 "SKIP 조건에 안 걸렸다"는 뜻이다
-export function loopReport(entries) {
+export function loopReport(entries, closed = []) {
   const ok = entries.filter((e) => e.status === 'OK')
   const skip = entries.filter((e) => e.status === 'SKIP')
   const manual = entries.filter((e) => e.status === 'MANUAL')
@@ -369,6 +379,7 @@ export function loopReport(entries) {
     )
     out.push(`  🙋 사람 차례 — ${parts.join(' · ')}`)
   }
+  if (closed.length) out.push(`  이미 닫혀 있어 건너뜀: ${closed.map((n) => `#${n}`).join(' ')}`)
   out.push('')
   const decisions = entries.map((e) => e.agent?.needs_decision).filter(Boolean)
   if (decisions.length) {
@@ -523,7 +534,16 @@ function cmdNext(c) {
   const open = s.order.find((n) => !s.issues[n].status)
   if (open) return { ok: false, error: `#${open}이 아직 끝나지 않았다. finish ${open}을 먼저 부른다` }
   const rows = parseBuildOrder(readFileSync(join(c.top, c.cfg.buildOrder), 'utf8'))
-  const row = nextRow(rows, s.from, new Set(s.order))
+  const closed = s.closed ?? []
+  let issue
+  const row = nextOpenRow(rows, s.from, new Set([...s.order, ...closed]), (n) => {
+    issue = ghIssue(n, 'title,body,state')
+    if (issue.state !== 'CLOSED') return false
+    closed.push(n)
+    return true
+  })
+  s.closed = closed
+  saveState(c, s)
   if (!row) return { ok: true, done: true }
   const e = { issue: row.issue, title: row.title, domain: row.domain, startedAt: Date.now(), attempts: 0, prAttempts: 0, schemaRetries: 0 }
   s.issues[row.issue] = e
@@ -535,7 +555,6 @@ function cmdNext(c) {
     verdict(c, e, 'MANUAL', act.reason)
     return out({ action: 'manual', reason: act.reason, next: 'finish' })
   }
-  const issue = ghIssue(row.issue, 'title,body')
   e.title = issue.title
   const prereqs = parsePrereq(issue.body, row.issue)
   if (prereqs === null) {
@@ -872,7 +891,7 @@ function cmdReport(c) {
   const s = loadState(c)
   const open = s.order.filter((n) => !s.issues[n].status)
   if (open.length) return { ok: false, error: `아직 끝나지 않은 이슈: ${open.map((n) => `#${n}`).join(' ')}` }
-  let report = loopReport(s.order.map((n) => s.issues[n]))
+  let report = loopReport(s.order.map((n) => s.issues[n]), s.closed)
   const ledger = readYellowLedger(c.top, c.cfg.yellowLedger)
   if (ledger !== null) {
     const dates = parseLedgerRows(ledger).map((row) => row.date).sort()
