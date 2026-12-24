@@ -129,6 +129,14 @@ const rules = [
     ],
   },
   {
+    id: 'approval-scope-question',
+    canonical: 'skills/test-scenarios/SKILL.md',
+    phrases: [
+      '승인하시면 문제가 없는 한 PR 생성까지 더 여쭙지 않습니다',
+      '사람의 답 없이 적지 않는다',
+    ],
+  },
+  {
     id: 'gate-summary-for-people',
     canonical: 'skills/tdd-loop/gate-summary.md',
     phrases: [
@@ -162,3 +170,15 @@ for (const { id, canonical, phrases } of rules) {
     }
   })
 }
+
+// 승인 범위 표시의 글자가 문서마다 갈라지면 이미 승인받은 곳에서 다시 멈추거나, 승인받지 않은 곳을 지나친다
+test('승인 범위 표시를 읽는 문서가 test-scenarios가 적는 것과 같은 글자를 쓴다', () => {
+  const read = (file) => readFileSync(join(root, file), 'utf8')
+  const marker = '> 승인 범위: PR 생성까지'
+  assert.ok(read('skills/test-scenarios/SKILL.md').includes(`이면 \`${marker}\``))
+  // 양식에 있으면 자율 루프가 베껴 사람이 승인한 것처럼 남는다
+  assert.doesNotMatch(read('skills/test-scenarios/SKILL.md'), /^> 승인 범위:/m)
+  for (const file of ['skills/tdd-loop/prompts.md', 'skills/tdd-refactor/SKILL.md', 'skills/security-review/SKILL.md', 'skills/create-pr/SKILL.md', 'agents/code-reviewer.md']) {
+    assert.ok(read(file).includes(marker), `${file}: 표시 없음`)
+  }
+})
