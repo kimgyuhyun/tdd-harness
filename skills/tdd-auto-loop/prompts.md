@@ -170,8 +170,8 @@ PR에 필요한 것은 저장소에 다 있다 — git log {base}..{branch} 의 
 - 결정이 필요하면 먼저 문서를 뒤져라 — {specDoc}, {prdDir}/{도메인}.md, {adrDir}/{도메인}.md,
   이슈 AC, 기존 코드. 거기 답이 있으면 그대로 쓴다.
 - 문서에도 없고 추측하면 나중에 뜯을 구조 결정이면 SKIP한다. 묻지 말고 SKIP이다.
-- 이슈의 ## 건드리는 것에 없는 것이 필요해지거나, ## 자율 루프를 멈추는 조건에 걸리거나, 기존 테스트의 기대값을
-  바꿔야 하면 그 자리에서 outside_touch_list·hot_path_touched·test_expectation_changed로 SKIP한다.
+- 이슈의 ## 건드리는 것에 없는 것이 필요해지거나, ## 자율 루프를 멈추는 조건에 걸리거나, 이슈가 적어 둔 예외 밖에서
+  기존 테스트의 기대값을 바꿔야 하면 그 자리에서 outside_touch_list·hot_path_touched·test_expectation_changed로 SKIP한다.
   목록에 맞추려고 설계를 돌려 짜지 마라.
 - 승인 범위 밖(강제 푸시, 삭제, 이력 조작, PRD 기술 결정에 없는 의존성 추가, 외부 서비스 실호출)이
   필요하면 SKIP한다.
@@ -244,7 +244,7 @@ agent는 턴마다 그때까지 쌓인 대화 전체를 다시 읽는다. 그래
 | ----- | ----------------------------------------- | ---------------------- |
 | 1 → 2 | 시나리오가 AC를 전부 덮었는가             | `ac_not_covered`       |
 | 1 → 2 | 시그니처가 이슈의 ## 건드리는 것·멈춤 조건 안에 있는가 | `outside_touch_list` · `hot_path_touched` |
-| 3     | 구현 중에 목록 밖·멈춤 조건·기존 테스트 기대값 변경이 필요해지지 않았는가 | `outside_touch_list` · `hot_path_touched` · `test_expectation_changed` |
+| 3     | 구현 중에 목록 밖·멈춤 조건·이슈가 적어 둔 예외 밖의 기존 테스트 기대값 변경이 필요해지지 않았는가 | `outside_touch_list` · `hot_path_touched` · `test_expectation_changed` |
 | 2 → 3 | `check-scenarios.mjs`가 0으로 끝나는가    | 1이면 `collect_mismatch`, 2면 `scenario_check_error` |
 | 2 → 3 | 만드는 agent 프롬프트 2단계에서 집계하는 미해결 Red 통과 테스트가 0개인가 | `red_has_passing_test` |
 | 4     | 첫 검증과 갭 재검증의 판정을 합쳐 AC가 전부 ✅인가 (⚠️ 부분 충족도 갭이다) | `ac_gap`               |

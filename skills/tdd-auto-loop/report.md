@@ -53,7 +53,7 @@
 
 `gap_filled`는 4-1에서 붙인 시나리오 줄(글자 그대로)의 목록이고, 메우지 않았으면 빈 배열이다. 메운 시나리오도 `scenario_count`·`tests_added`에 들어간다. `red_tests_passed`는 2단계 Red만 센다 — 4-1에서 바로 통과한 테스트는 구현이 이미 있어서이므로 세지 않는다. 기존 구현 선언에 있는 테스트도 세지 않고 `red_existing_passed`에 센다. 1회 수정으로 좋은 실패가 된 테스트도 세지 않고 이름을 `red_fixed`에 담는다. 즉 `red_tests_passed`는 **선언 밖에서 수정 뒤에도 통과한 테스트 수**다.
 
-`review_defects`는 4-2 뒤에 **고치지 못하고 남은** 리뷰 🔴 수다(제안 줄이 없던 것). `review_fixed`는 4-2에서 붙인 시나리오 줄의 목록이다. 이 시나리오도 `scenario_count`·`tests_added`에 들어가고, 바로 통과한 것은 `red_tests_passed`에 세지 않는다.
+`review_defects`는 4-2 뒤에 **고치지 못하고 남은** 리뷰 🔴 수다(제안 줄이 없던 것과 재현 못함으로 남은 것). `review_fixed`는 4-2에서 붙인 시나리오 줄의 목록이다. 이 시나리오도 `scenario_count`·`tests_added`에 들어가고, 바로 통과한 것은 `red_tests_passed`에 세지 않는다.
 
 `refactor`는 5단계를 수행했으면 `done`, 코드 리뷰의 🟡가 0개여서 생략했으면 `skipped_no_yellow`다.
 
@@ -95,7 +95,7 @@
 | `green_failed`          | tdd-green의 재시도 한도까지 갔는데 통과하지 못했다 |
 | `handoff_without_green` | 1~3단계 agent가 `OK`로 끝났는데 이슈 브랜치에 `feat:` 커밋이 없다 |
 | `ac_gap`                | AC 충족이 확인되지 않았다 (❌ 또는 ⚠️ 부분 충족) |
-| `review_defect`         | 코드 리뷰 🔴 중 제안 시나리오가 없어 고치지 못한 것이 남았다 |
+| `review_defect`         | 코드 리뷰 🔴 중 제안 시나리오가 없거나 재현하지 못한 것이 남았다 |
 | `refactor_broke_tests`  | 롤백 후에도 테스트가 깨져 있다             |
 | `security_blocking`     | 즉시 수정이 필요한 항목이 있다             |
 | `security_scan_missing` | 이슈 브랜치의 diff가 스캔 대상인데 보안 스캔을 생략했다 |
