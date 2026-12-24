@@ -65,6 +65,27 @@ test('nextRow: 번호를 주면 그 이슈부터, 이미 본 이슈와 완료는
   assert.equal(nextRow(rows, 1, new Set()).issue, 37, '시작 번호가 완료면 그다음부터')
 })
 
+test('nextOpenRow: GitHub에서 닫힌 자율 행은 완료 표시가 없어도 건너뛴다', () => {
+  const rows = parseBuildOrder(ORDER)
+  assert.equal(autoLoop.nextOpenRow(rows, null, new Set(), (n) => n === 37).issue, 113)
+  assert.equal(autoLoop.nextOpenRow(rows, null, new Set(), () => false).issue, 37, '열린 행은 그대로 고른다')
+})
+
+test('nextOpenRow: 닫힌 승인 행도 사람 차례로 넘기지 않고 건너뛴다', () => {
+  const rows = [...parseBuildOrder(ORDER), { issue: 120, loop: '자율' }]
+  assert.equal(autoLoop.nextOpenRow(rows, 116, new Set(), (n) => n === 116).issue, 120)
+})
+
+test('nextOpenRow: 남은 행이 모두 닫혔으면 null이고, 표에 없는 번호는 조회하지 않는다', () => {
+  const rows = parseBuildOrder(ORDER)
+  const asked = []
+  const closed = (n) => (asked.push(n), true)
+  assert.equal(autoLoop.nextOpenRow(rows, null, new Set([37]), closed), null)
+  assert.deepEqual(asked, [113, 115, 116], '완료 행과 이미 본 행은 조회하지 않는다')
+  assert.deepEqual(autoLoop.nextOpenRow(rows, 999, new Set(), closed), { issue: 999, missing: true })
+  assert.equal(asked.length, 3)
+})
+
 test('parsePrereq: **선행** 줄의 #번호를 모으고, 없음은 빈 배열, 줄이 없으면 null', () => {
   assert.deepEqual(parsePrereq('본문\n\n**선행**: #11, #28\n', 30), [11, 28])
   assert.deepEqual(parsePrereq('**선행**: 없음', 5), [])
