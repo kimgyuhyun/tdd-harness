@@ -7,7 +7,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const HOOK = fileURLToPath(new URL('../hooks/require-review.mjs', import.meta.url))
 let tmp, repo, other, data
@@ -55,6 +55,29 @@ function reviewed(prompt, { cwd = repo, agent_type = 'harness:code-reviewer' } =
     { type: 'assistant', message: { content: [] } },
   ].map((l) => JSON.stringify(l)).join('\n'))
   hook({ hook_event_name: 'SubagentStop', agent_type, agent_transcript_path: log, cwd })
+}
+
+// Codex 는 입력에 turn_id 가 있다. 명령을 실행한 폴더(workdir)는 알려 주지 않는다.
+const codexPr = (command, cwd = repo) =>
+  hook({ hook_event_name: 'PreToolUse', turn_id: 't', tool_name: 'Bash', cwd, tool_input: { command } })
+
+// Codex 는 리뷰어가 받은 요청문을 암호화해 남긴다. 리뷰어가 친 명령과 그 폴더는 그대로 남는다.
+function codexReviewed(commands, { cwd = repo, agent_type = 'code-reviewer', path } = {}) {
+  const log = join(tmp, `rollout-${Math.random()}.jsonl`)
+  writeFileSync(log, [
+    { type: 'session_meta', payload: { cwd } },
+    { type: 'response_item', payload: { type: 'agent_message', content: [{ type: 'encrypted_content' }] } },
+    ...commands.map(([command, dir]) => ({
+      type: 'event_msg',
+      payload: { type: 'item_completed', item: { type: 'CommandExecution', command: ['pwsh.exe', '-Command', command], cwd: pathToFileURL(dir).href } },
+    })),
+  ].map((l) => JSON.stringify(l)).join('\n'))
+  const r = spawnSync('node', [HOOK], {
+    input: JSON.stringify({ hook_event_name: 'SubagentStop', turn_id: 't', agent_type, agent_transcript_path: path === undefined ? log : path, cwd }),
+    encoding: 'utf8', env: { ...process.env, CLAUDE_PLUGIN_DATA: data },
+  })
+  assert.equal(r.status, 0, r.stderr)
+  return r.stdout ? JSON.parse(r.stdout) : null
 }
 
 before(() => {
@@ -201,4 +224,54 @@ test('git 저장소가 아니거나 입력이 깨졌으면 막지 않는다', ()
   passed(pr('gh pr create', tmp))
   passed(hook('{'))
   passed(hook(''))
+})
+
+test('Codex 리뷰는 리뷰어가 git diff 를 실행한 폴더의 브랜치로 기록한다', () => {
+  denied(codexPr('gh pr create --head feat/issue-1'))
+  assert.equal(codexReviewed([['git status -sb; git diff main...HEAD --stat', repo]]), null)
+  passed(codexPr('gh pr create --head feat/issue-1'))
+  denied(codexPr('gh pr create --head feat/issue-12'))
+})
+
+test('Codex 세션 폴더가 아니라 리뷰한 워크트리의 브랜치를 기록한다', () => {
+  const wt = join(tmp, 'codex wt')
+  git(repo, 'worktree', 'add', '-q', '-b', 'feat/codex-wt', wt, 'feat/issue-12')
+  codexReviewed([['git status', repo], ['git diff main...HEAD', wt]])
+  passed(codexPr('gh pr create --head feat/codex-wt'))
+  denied(codexPr('gh pr create --head feat/issue-1'))
+})
+
+test('Codex 리뷰어가 HEAD 대신 브랜치나 커밋을 적은 diff 도 알아본다', () => {
+  codexReviewed([['git diff main...feat/issue-12 -- src', repo]])
+  passed(codexPr('gh pr create --head feat/issue-12'))
+  denied(codexPr('gh pr create --head feat/issue-1'))
+  const sha = git(repo, 'rev-parse', '--short', 'HEAD').trim()
+  codexReviewed([[`git diff main..${sha}`, repo]])
+  passed(codexPr('gh pr create --head feat/issue-1'))
+})
+
+test('Codex 리뷰를 기록하지 못하면 화면에 알린다', () => {
+  assert.match(codexReviewed([['git status', repo]]).systemMessage, /기록하지 못/)
+  assert.match(codexReviewed([], { path: null }).systemMessage, /기록하지 못/)
+  denied(codexPr('gh pr create --head feat/issue-1'))
+})
+
+test('Codex에서 리뷰어가 아닌 에이전트의 diff 는 세지 않는다', () => {
+  codexReviewed([['git diff main...HEAD', repo]], { agent_type: 'worker' })
+  denied(codexPr('gh pr create --head feat/issue-1'))
+})
+
+test('Codex에서는 --head 를 적게 하고, 막을 때 Codex에서 리뷰하는 방법을 알려 준다', () => {
+  codexReviewed([['git diff main...HEAD', repo]])
+  assert.match(codexPr('gh pr create').permissionDecisionReason, /--head/)
+  const reason = codexPr('gh pr create --head feat/issue-12').permissionDecisionReason
+  assert.match(reason, /spawn_agent/)
+  assert.doesNotMatch(reason, /Agent 도구|code-review 스킬/)
+})
+
+test('Claude에서 한 리뷰와 Codex에서 한 리뷰를 서로 인정한다', () => {
+  codexReviewed([['git diff main...HEAD', repo]])
+  passed(pr('gh pr create'))
+  reviewed('브랜치 feat/issue-12 를 리뷰하라.')
+  passed(codexPr('gh pr create --head feat/issue-12'))
 })
