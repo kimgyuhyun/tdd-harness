@@ -46,6 +46,8 @@
 | `harness:code-reviewer` 에이전트 | AC 검증 뒤에 운영 코드 변경을 독립 리뷰한다. 🔴 결함은 시나리오로 Red→Green, 🟡 구조는 Refactor 후보 |
 | `harness:issue-worker` 에이전트 | 두 루프의 작업 agent. 도구를 꼭 필요한 것만 받아 매 턴 기본 컨텍스트가 작다. 스킬은 `SKILL.md`를 경로로 읽는다 |
 | `hooks/block-commands.mjs`  | `blockedCommands`에 적힌 명령을 PreToolUse에서 막는다. Claude Code에서는 Bash·PowerShell 도구를 둘 다 본다 |
+| `hooks/require-review.mjs`  | 코드 리뷰를 안 한 브랜치의 `gh pr create`를 막는다. `harness.json`이 없는 프로젝트에서도 돈다(아래 「PR 리뷰 확인」) |
+| `hooks/shell-segments.mjs`  | 두 훅이 같이 쓰는 셸 명령 해석 |
 | `scripts/check-scenarios.mjs` | 시나리오 문장 ↔ 더한 테스트 이름을 기계로 대조한다. `--collected`로 실제 수집된 테스트 수도 대조한다 |
 | `scripts/check-green-tests.mjs` | Green 단계에서 테스트 파일이 바뀌었는지 git으로 확인한다 |
 | `scripts/check-pr-ready.mjs` | PR 전에 기본 브랜치가 아닌지, 작업 트리가 깨끗한지 확인한다 |
@@ -325,6 +327,21 @@ echo '{"tool_name":"Bash","cwd":".","tool_input":{"command":"pnpm db:migrate"}}'
 막히면 `permissionDecision":"deny"`가 든 JSON이 나온다. 통과하면 아무것도 안 나온다. **둘 다 종료 코드는 0이다** — 훅이 죽어서 통과한 것과 판정해서 통과한 것을 섞지 않으려고 출력으로만 구분한다.
 
 `.claude/harness.json`이 없으면 통과한다. **있는데 못 읽으면**(JSON 오류, `blockedCommands`가 배열이 아님, `pattern`이 없거나 정규식이 아님) 셸 명령을 전부 막고 이유를 보여 준다. 오타 하나로 보호가 조용히 꺼지지 않게 하려는 것이다. 설정은 파일 편집 도구로 고친다.
+
+### PR 리뷰 확인
+
+`hooks/require-review.mjs`는 리뷰를 **했는지만** 본다. 지적이 남아 있어도 막지 않는다. 고칠지는 사람이 판단한다.
+
+| 상황 | 결과 |
+| --- | --- |
+| `harness:code-reviewer`가 그 브랜치 이름이 적힌 프롬프트로 끝났다 | 통과 |
+| 그 브랜치에서 `/code-review`를 불렀다 | 통과 |
+| 문서만 바뀌었다(`docs/`, `.md`·`.txt`·`.rst`·`.adoc`) | 통과 |
+| 사용자가 생략하라고 해서 명령 끝에 `# no-review: 이유`를 붙였다 | 통과 |
+| 리뷰 기록이 없다 | 막고 리뷰하는 방법을 알려 준다 |
+| 폴더나 브랜치 이름에 변수가 있어 어느 브랜치인지 모른다 | 막고 다시 쓰는 법을 알려 준다 |
+
+기록은 `~/.claude/plugins/data/harness-skills-dir/reviews.jsonl`에 쌓이고 30일이 지나면 세지 않는다. 리뷰 뒤에 커밋을 더해도 다시 막지 않는다. GitHub 화면·`gh api`·Codex로 만든 PR은 보지 못한다.
 
 ### 시나리오 대조
 
