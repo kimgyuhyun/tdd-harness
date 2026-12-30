@@ -124,19 +124,31 @@ claude plugin install harness@tdd-harness
    New-Item -ItemType Junction -Path $HOME\.codex\agents -Target C:\tdd-harness\agents
    ```
 
-4. 금지 명령 훅을 사용자 훅으로 건다. `~/.codex/hooks.json`:
+4. 금지 명령 훅과 PR 리뷰 확인 훅을 사용자 훅으로 건다. `~/.codex/hooks.json`:
 
    ```json
    {
      "hooks": {
        "PreToolUse": [
-         { "matcher": "Bash", "hooks": [{ "type": "command", "command": "node \"C:/tdd-harness/hooks/block-commands.mjs\"" }] }
+         {
+           "matcher": "Bash",
+           "hooks": [
+             { "type": "command", "command": "node \"C:/tdd-harness/hooks/block-commands.mjs\"" },
+             { "type": "command", "command": "node \"C:/tdd-harness/hooks/require-review.mjs\"", "timeout": 30 }
+           ]
+         }
+       ],
+       "SubagentStop": [
+         {
+           "matcher": "^code-reviewer$",
+           "hooks": [{ "type": "command", "command": "node \"C:/tdd-harness/hooks/require-review.mjs\"", "timeout": 30 }]
+         }
        ]
      }
    }
    ```
 
-   그다음 Codex 앱을 다시 열고 **설정 → Hooks**에서 이 훅을 신뢰한다. 새로 생기거나 바뀐 훅은 신뢰할 때까지 건너뛴다. 확인은 **새 대화**에서 한다(이어 쓰는 대화에는 반영되지 않았다).
+   그다음 Codex 앱을 다시 열고 **설정 → Hooks**에서 훅 셋을 신뢰한다. 새로 생기거나 바뀐 훅은 신뢰할 때까지 건너뛴다. 확인은 **새 대화**에서 한다(이어 쓰는 대화에는 반영되지 않았다).
 
    플러그인 매니페스트에 훅을 넣지 않은 이유: Codex 26.11 데스크톱 앱은 플러그인에 든 훅을 끄고 있다(로그의 `feature.plugin_hooks=false`). 사용자 훅(`feature.hooks`)은 켜져 있다. 셸 명령은 코드 모드에서 `pwsh -Command`로 돌지만 훅에는 `tool_name: "Bash"`, `tool_input.command`(안쪽 명령 문자열)로 들어와서, `block-commands.mjs`가 그대로 막는다(2026-11-30 확인). `.claude/harness.json`이 없는 프로젝트에서는 조용히 통과하므로 전역 훅이어도 다른 프로젝트에 영향이 없다.
 
@@ -338,10 +350,11 @@ echo '{"tool_name":"Bash","cwd":".","tool_input":{"command":"pnpm db:migrate"}}'
 | 그 브랜치에서 `/code-review`를 불렀다 | 통과 |
 | 문서만 바뀌었다(`docs/`, `.md`·`.txt`·`.rst`·`.adoc`) | 통과 |
 | 사용자가 생략하라고 해서 명령 끝에 `# no-review: 이유`를 붙였다 | 통과 |
+| Codex의 `code-reviewer`가 그 브랜치가 있는 폴더에서 `git diff A...B`를 실행하고 끝났다 | 통과 |
 | 리뷰 기록이 없다 | 막고 리뷰하는 방법을 알려 준다 |
-| 폴더나 브랜치 이름에 변수가 있어 어느 브랜치인지 모른다 | 막고 다시 쓰는 법을 알려 준다 |
+| 폴더나 브랜치 이름에 변수가 있어 어느 브랜치인지 모른다. Codex에서는 `--head`가 없어도 그렇다 | 막고 다시 쓰는 법을 알려 준다 |
 
-기록은 `~/.claude/plugins/data/harness-skills-dir/reviews.jsonl`에 쌓이고 30일이 지나면 세지 않는다. 리뷰 뒤에 커밋을 더해도 다시 막지 않는다. GitHub 화면·`gh api`·Codex로 만든 PR은 보지 못한다.
+기록은 `~/.claude/plugins/data/harness-skills-dir/reviews.jsonl`에 쌓이고 30일이 지나면 세지 않는다. Claude Code와 Codex가 같은 기록을 써서, 한쪽에서 한 리뷰를 다른 쪽도 인정한다. 리뷰 뒤에 커밋을 더해도 다시 막지 않는다. GitHub 화면이나 `gh api`로 만든 PR은 보지 못한다. Codex에서 `/review`로 한 리뷰는 기록되지 않는다.
 
 ### 시나리오 대조
 

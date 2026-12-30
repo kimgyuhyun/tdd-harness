@@ -10,6 +10,11 @@
 //   UserPromptExpansion  사용자가 /code-review 를 쳤다
 // 스킬은 끝나는 때를 알 수 없어 부른 것을 리뷰로 친다.
 //
+// Codex — 같은 파일을 ~/.codex/hooks.json 에 건다. 입력에 turn_id 가 있으면 Codex 다. 기록은 Claude 와 같이 쓴다.
+//   에이전트가 받은 프롬프트가 암호화되어 남으므로, 리뷰어가 git diff A...B 를 실행한 폴더와 B 로 브랜치를 안다.
+//   PR 명령을 실행하는 폴더는 훅에 오지 않으므로 --head 를 적게 한다.
+//   대화 기록의 형식은 Codex 가 바꿀 수 있다. 브랜치를 못 찾으면 화면에 알린다.
+//
 // 판정 — PreToolUse(Bash|PowerShell) 에서 PR 생성 명령을 찾고, 그 브랜치의 기록이 있으면 통과시킨다.
 //   문서만 바뀐 PR 과 "# no-review: 이유" 주석이 붙은 명령도 통과한다.
 //   브랜치를 명령에서 알아낼 수 없으면 막고, 알 수 있게 다시 쓰라고 한다.
@@ -19,6 +24,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { decompose } from './shell-segments.mjs';
 
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 같은 브랜치 이름을 한참 뒤에 다시 쓴 경우를 거른다
@@ -53,7 +59,14 @@ function mentions(text, name) {
 
 // ===== 기록 =====
 
-const storePath = () => join(process.env.CLAUDE_PLUGIN_DATA, 'reviews.jsonl');
+// Claude Code 는 이 폴더를 환경 변수로 준다. Codex 에는 없어서 같은 폴더를 직접 적는다.
+const STORE_DIR = process.env.CLAUDE_PLUGIN_DATA || join(homedir(), '.claude', 'plugins', 'data', 'harness-skills-dir');
+const STORE = join(STORE_DIR, 'reviews.jsonl');
+
+function save(rec) {
+  mkdirSync(STORE_DIR, { recursive: true });
+  appendFileSync(STORE, `${JSON.stringify({ at: Date.now(), ...rec })}\n`);
+}
 
 function promptOf(transcript) {
   for (const line of readFileSync(transcript, 'utf8').split('\n')) {
@@ -68,13 +81,31 @@ function promptOf(transcript) {
 
 function record(cwd, text, { onCurrentBranch }) {
   const repo = repoOf(cwd);
-  mkdirSync(process.env.CLAUDE_PLUGIN_DATA, { recursive: true });
-  appendFileSync(storePath(), `${JSON.stringify({ at: Date.now(), repo: repo?.id, branch: onCurrentBranch ? repo?.branch : undefined, text: text.slice(0, 4000) })}\n`);
+  save({ repo: repo?.id, branch: onCurrentBranch ? repo?.branch : undefined, text: text.slice(0, 4000) });
+}
+
+const DIFF_RANGE = /\bgit\b[^\n;|&]*?\sdiff\s[^\n;|&]*?\.{2,3}([\w./-]+)/g;
+
+function recordCodex(transcript) {
+  const found = new Map();
+  for (const line of transcript ? readFileSync(transcript, 'utf8').split('\n') : []) {
+    if (!line.includes('"CommandExecution"')) continue;
+    const { item } = JSON.parse(line).payload;
+    for (const [, to] of [item.command].flat().join(' ').matchAll(DIFF_RANGE)) {
+      const repo = repoOf(fileURLToPath(item.cwd));
+      if (!repo) continue;
+      const named = to !== 'HEAD' && tryGit(repo.root, 'rev-parse', '--verify', '--quiet', `refs/heads/${to}`);
+      const branch = named ? to : repo.branch; // HEAD 나 커밋이면 그 폴더에 있는 브랜치다
+      if (branch) found.set(`${repo.id} ${branch}`, { repo: repo.id, branch, text: '' });
+    }
+  }
+  for (const rec of found.values()) save(rec);
+  if (!found.size) warn('Codex 리뷰가 끝났지만 어느 브랜치인지 찾지 못해 기록하지 못했습니다. 리뷰어가 git diff A...B 를 실행했는지 확인하세요.');
 }
 
 function readRecords() {
-  if (!existsSync(storePath())) return [];
-  return readFileSync(storePath(), 'utf8').split('\n').flatMap((line) => {
+  if (!existsSync(STORE)) return [];
+  return readFileSync(STORE, 'utf8').split('\n').flatMap((line) => {
     try {
       const rec = JSON.parse(line);
       return Date.now() - rec.at < MAX_AGE_MS ? [rec] : [];
@@ -93,6 +124,8 @@ function isReviewed(repo, branch) {
 }
 
 // ===== 판정 =====
+
+const warn = (message) => process.stdout.write(JSON.stringify({ systemMessage: message }));
 
 function deny(reason) {
   process.stdout.write(JSON.stringify({
@@ -138,6 +171,7 @@ function baseOf(repo, segment, hasHarness) {
 }
 
 function checkPr(input) {
+  const inCodex = 'turn_id' in input;
   const segments = decompose(keepCdSpaces(input.tool_input?.command || ''));
   const at = segments.findIndex((s) => CREATE_PR.test(s) && !/\s--help\b/.test(s));
   if (at < 0) return;
@@ -155,7 +189,7 @@ function checkPr(input) {
 
   const head = /\s(?:--head|-H)(?:[\s=]+([^\s)]*))?/.exec(segment);
   const switched = before.some((s) => /^git\s(?:.*\s)?(?:switch|checkout)\s/.test(s));
-  const branch = head ? head[1]?.replace(/^[^:]*:/, '') : switched ? '' : repo.branch;
+  const branch = head ? head[1]?.replace(/^[^:]*:/, '') : switched || inCodex ? '' : repo.branch;
   if (!branch || /[$`]/.test(branch)) {
     deny('PR을 올릴 브랜치를 알 수 없어 리뷰했는지 확인하지 못했습니다. --head 에 브랜치 이름을 변수 없이 적어 다시 실행하세요.');
     return;
@@ -166,9 +200,12 @@ function checkPr(input) {
   const base = baseOf(repo, segment, hasHarness);
   if (onlyDocs(repo, base, branch)) return;
 
-  const how = hasHarness
-    ? `Agent 도구로 harness:code-reviewer 를 띄운다. 프롬프트에 "이슈 없음"(이슈가 있으면 번호), 저장소 ${repo.root}, 브랜치 ${branch}, base ${base} 와 이번 변경의 의도를 적는다.`
-    : `${repo.root} 에서 code-review 스킬을 부른다. 인자에 브랜치 이름 ${branch} 를 적는다.`;
+  const brief = `"이슈 없음"(이슈가 있으면 번호), 저장소 ${repo.root}, 브랜치 ${branch}, base ${base} 와 이번 변경의 의도`;
+  const how = inCodex
+    ? `spawn_agent 로 code-reviewer 를 띄운다(fork_turns "none"). message 에 ${brief}를 적는다.${hasHarness ? '' : ' harness.json 이 없으니 설정 값 srcGlobs(운영 코드 폴더)와 conventions(규칙 문서)도 적는다.'}`
+    : hasHarness
+      ? `Agent 도구로 harness:code-reviewer 를 띄운다. 프롬프트에 ${brief}를 적는다.`
+      : `${repo.root} 에서 code-review 스킬을 부른다. 인자에 브랜치 이름 ${branch} 를 적는다.`;
   deny(`브랜치 ${branch} 를 리뷰한 기록이 없어 PR 생성을 막았습니다.
 
 1. ${how}
@@ -189,7 +226,9 @@ function main() {
   const cwd = input.cwd || process.cwd();
   switch (input.hook_event_name) {
     case 'SubagentStop':
-      if (REVIEWER.test(input.agent_type || '') && existsSync(input.agent_transcript_path)) record(cwd, promptOf(input.agent_transcript_path), { onCurrentBranch: false });
+      if (!REVIEWER.test(input.agent_type || '')) break;
+      if ('turn_id' in input) recordCodex(input.agent_transcript_path);
+      else if (existsSync(input.agent_transcript_path)) record(cwd, promptOf(input.agent_transcript_path), { onCurrentBranch: false });
       break;
     case 'PostToolUse':
       // 백그라운드로 띄운 에이전트는 이때 아직 끝나지 않았다(async_launched)
@@ -208,5 +247,5 @@ function main() {
 try {
   main();
 } catch (e) {
-  process.stdout.write(JSON.stringify({ systemMessage: `PR 리뷰 확인 훅이 실패해 확인하지 못했습니다: ${e.message}` }));
+  warn(`PR 리뷰 확인 훅이 실패해 확인하지 못했습니다: ${e.message}`);
 }
